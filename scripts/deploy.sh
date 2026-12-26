@@ -4,11 +4,16 @@ cd "$(dirname "$0")/.."
 dest="$HOME/Library/Application Support/Pet Guard/runtime"
 launchers="$HOME/Applications/Pet Guard"
 umask 077
-mkdir -p .build "$dest/web" "$dest/sounds" "$launchers"
+mkdir -p .build "$dest/web" "$dest/sounds" "$dest/push" "$launchers"
+if [[ ! -d "$dest/push/node_modules/web-push" ]] || ! cmp -s push/package-lock.json "$dest/push/package-lock.json"; then
+  cp push/package*.json "$dest/push/"
+  npm ci --prefix "$dest/push" --omit=dev --ignore-scripts --no-audit --no-fund
+fi
+cp push/index.mjs push/sample.jpg "$dest/push/"
 cp sounds/*.wav "$dest/sounds/"
 swiftc -O -warnings-as-errors Detector.swift -o .build/detect
 cp web/* "$dest/web/"
-cp activity.mjs guard.mjs bridge.mjs server.mjs stream.mjs camera-call.mjs scripts/bootstrap.mjs "$dest/"
+cp activity.mjs guard.mjs motion.mjs bridge.mjs server.mjs stream.mjs camera-call.mjs scripts/bootstrap.mjs "$dest/"
 cp .build/detect "$dest/detect-new"
 mv "$dest/detect-new" "$dest/detect"
 python3 scripts/service.py monitor

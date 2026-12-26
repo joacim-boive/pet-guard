@@ -25,10 +25,11 @@ try {
     };
     window.paint('#101010');
   });
-  async function sample(time,color,fullRate=false,preview=false) {
+  async function sample(time,color,fullRate=false,preview=false,motionStart=false) {
     await sampler.evaluate(([t,c])=>{window.now=t;if(c)window.paint(c);},[time,color]);
     const result=await sampler.evaluate(grabFrame,{fullRate,preview});
     assert.ok(result);
+    assert.equal(!!result.motionStart,motionStart);
     if(result.idle && !preview) assert.equal(result.jpeg,undefined);
     else assert.ok(result.jpeg.startsWith('/9j/'));
     return !result.idle;
@@ -46,13 +47,13 @@ try {
   // Idle heartbeats, including live preview requests, never feed Vision.
   for(let t=520;t<=12520;t+=100)
     assert.equal(await sample(t,null,false,t%500===20),false);
-  assert.ok(await sample(12580,'#eeeeee',false,true)); // motion takes priority over preview
+  assert.ok(await sample(12580,'#eeeeee',false,true,true)); // motion takes priority over preview
   assert.ok(await sample(12640)); // immediately confirm a still subject
   assert.ok(await sample(12710));
   for (let t=12770;t<=17000;t+=65) assert.ok(await sample(t,null,true));
   assert.ok(await sample(17100));
   assert.equal(await sample(17160),false);
-  assert.ok(await sample(17220,'#101010'));
+  assert.ok(await sample(17220,'#101010',false,false,true));
   assert.equal(await sample(18500),false);
   assert.equal(await sample(30500,null,false,true),false);
   await sampler.evaluate(()=>{window.pc.connectionState='connecting';});

@@ -69,16 +69,16 @@ export class Activity {
     this.changed();
     return row;
   }
-  capture(row,jpeg,detections,time) {
+  capture(row,jpeg,detections,time,id=randomUUID()) {
     const hand=row?.kind==='hand' && row.event==='trigger';
     const cat=row?.kind==='cat' && row.event==='visit';
     if ((!hand && !cat) || row.photo || !this.rows.includes(row)) return;
     const boxes=detections.filter(box=>!!box.hand===hand && box.inside)
       .map(({x,y,w,h,confidence})=>({x,y,w,h,confidence}));
-    if (!boxes.length) return;
+    const file=id+'.jpg';
+    if (!boxes.length || !photoName.test(file)) return;
     this.pending=this.pending.then(async()=>{
       if (row.photo) return;
-      const file=randomUUID()+'.jpg';
       const photo={file,time,boxes};
       const item={camera:row.camera,kind:row.kind,photo};
       const dest=join(this.photos,file);

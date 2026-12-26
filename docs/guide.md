@@ -27,6 +27,14 @@ During dependency installation, npm may print a deprecation warning about `glob@
 | Exit | A missed cat detection or gap above 900 ms cancels the follow-up. Five seconds of observed absence clear the visit. An outage alone cannot confirm that a cat left. |
 | Speaker | The Pro 5 preloads the sounds and uses the existing call for playback. No microphone input or siren is requested. The activity log records software playback status. Listen to the physical speaker during setup. |
 
+### Compare motion timing
+
+On an armed Pro 5 with a Scrypted motion sensor, open **Settings → Camera → Compare motion for 15 minutes**. The camera stream and regular alerts keep running. This trial only listens to notifications and the existing motion check. It never requests an extra video stream or plays a sound.
+
+Wait for **Ready for movement**, then walk past the counter once. Let the Arlo signal clear and the preview return to idle before repeating. The readout compares the arrival of Arlo's motion notification with the first changed video frame delivered to the Mac for analysis. **Activity → System** records both timestamps, the difference and any signals without a match within five seconds. Repeated bursts during the same movement are logged separately and excluded from the totals.
+
+The trial ends automatically after 15 minutes or if video is interrupted. You can also use **Stop comparison**. Results are part of the 48-hour activity log. This measures timing on an open stream. Opening a new stream in response to a notification would add a separate delay.
+
 ### Hand tests
 
 **Test with hand** allows a single attempt within two minutes. **Repeat for 15 minutes** allows multiple attempts during preview. A preview stream interruption ends these tests.
@@ -61,10 +69,11 @@ Everything below is relative to `~/Library/Application Support/Pet Guard/`. Do n
 | `activity.json` | Rolling 48-hour event history. JSON downloads include times and omit image data. |
 | `alert-photos/` | JPEGs and associated detection coordinates, camera identifier, trigger type and local event timestamps. These files accumulate until you explicitly delete photos. |
 | `settings.json` | Camera selection, worktop outline, sound settings, armed state and hand debugging preference. |
+| `push.json` | Optional Web Push sender keys, private pairing credentials and device subscriptions. Keep this file private. |
 | `ui-key`, `local-login`, `volume/` | Dashboard access key, local Scrypted credentials and plugin state. |
 | `runtime/` | Installed code, detector and dependencies. |
 
-**Clear activity log** affects the selected camera's timeline. **Delete photo** removes one saved image and its metadata after confirmation. A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
+**Clear activity log** affects the selected camera's timeline. **Delete photo** removes one saved image and its metadata after confirmation. It also requests deletion of the encrypted copy used by [Pet Guard Alerts](notifications.md). A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
 
 ## Maintenance
 

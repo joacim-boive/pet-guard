@@ -23,26 +23,36 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   let child;
   t.after(()=>{ child?.kill();rmSync(root,{recursive:true,force:true}); });
   mkdirSync(cwd);
-  for (const name of ['server.mjs','guard.mjs','activity.mjs']) copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name));
+  for (const name of ['server.mjs','guard.mjs','activity.mjs','motion.mjs']) copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name));
+  mkdirSync(join(cwd,'push'));
+  writeFileSync(join(cwd,'push','index.mjs'),`
+    import {appendFileSync} from 'node:fs';
+    export class AlertSender{
+      notify(kind,time,id,jpeg){appendFileSync('push.log',JSON.stringify({kind,time,id,frame:jpeg.toString()})+'\\n');}
+    }
+  `);
   for (const name of ['local-login','ui-key']) writeFileSync(join(root,name),'mock');
   const settings=join(root,'settings.json');
   writeFileSync(settings,JSON.stringify({armed:true,camera:'1',profile:'animals',level:7,
     zone:[[.1,.1],[.9,.1],[.9,.9],[.1,.9]]}));
   writeFileSync(join(cwd,'bridge.mjs'),`
     const camera={id:'1',info:{model:'VMC4060'},pluginId:'@scrypted/arlo',
-      interfaces:['RTCSignalingChannel','VideoCamera','Intercom']};
+      interfaces:['RTCSignalingChannel','VideoCamera','Intercom','MotionSensor'],
+      listen(opts,cb){this.notify=cb;return {removeListener:()=>{this.notify=null;}};}};
     export const connectScryptedClient=async()=>({systemManager:{
       getSystemState:()=>({'1':{}}),getDeviceById:()=>camera}});
     export const videoArgs=()=>{throw Error('wrong transport');};
   `);
   writeFileSync(join(cwd,'stream.mjs'),`
     export const play=()=>{throw Error('wrong speaker');};
-    export function stream(args,frame,lost,camera,getTest,fullRate,{idle,wantsPreview}){
+    export function stream(args,frame,lost,camera,getTest,fullRate,{idle,wantsPreview,motion}){
       const cues=[];
       let stamp=0;
       let holdHiss=false,complete;
-      function input({items,count,step,hold,quiet}){
+      function input({items,count,step,hold,quiet,signal}){
         if(items===null) { lost();return; }
+        if(signal==='Arlo') camera.notify?.(camera,{},true);
+        if(signal==='Mac') motion(performance.now());
         if(hold!==undefined) holdHiss=hold;
         if(!holdHiss) complete?.();
         for(let i=0;i<count;i++) {
@@ -127,6 +137,13 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.deepEqual(await frames([false],40),['hiss','bark','hiss','hiss','bark']);
   for(let n=0;n<50 && (await gallery()).total<3;n++) await wait(20);
   const rows=await history();
+  const notices=()=>readFileSync(join(cwd,'push.log'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
+  assert.deepEqual(notices().map(({kind})=>kind),['hand','hand','cat']);
+  assert.deepEqual(notices().map(({time})=>time),rows.filter(r=>['trigger','visit'].includes(r.event)).reverse().map(r=>r.time));
+  for(const {id,frame} of notices()){
+    assert.ok(rows.some(r=>r.photo?.file===id+'.jpg'));
+    assert.equal(readFileSync(join(root,'alert-photos',id+'.jpg'),'utf8'),frame);
+  }
   assert.equal(rows.filter(row=>row.event==='trigger').length,2);
   assert.equal(rows.filter(row=>row.event==='visit').length,1);
   assert.equal(rows.filter(row=>row.photo).length,3);
@@ -162,17 +179,32 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.deepEqual(await frames([handFixture({x:.67})]),[]);
   assert.deepEqual(await frames([handFixture({shape:'fist'})],6),[]);
   assert.equal((await gallery()).total,before);
+  assert.equal(notices().length,3);
   assert.equal((await history()).filter(row=>row.event==='trigger').length,2);
   await frames([],10);
   const lastFrame=(await state()).latest;
+  await action('compareMotion',{id:'1',enabled:true});
   assert.deepEqual(await idleVideo(180),[]);
   const quiet=await state();
   assert.ok(quiet.live && quiet.handDebug && quiet.armed);
   assert.equal(quiet.latest,lastFrame);
   assert.equal(quiet.fps,0);
+  assert.ok(quiet.comparison.ready);
+  for (const signal of ['Arlo','Arlo','Mac']) {
+    const reply=once(child,'message');
+    child.send({signal,count:0});
+    assert.deepEqual((await reply)[0].cues,[]);
+  }
+  const measured=await state();
+  assert.equal(measured.comparison.arloFirst+measured.comparison.tied,1);
+  assert.ok(measured.armed && measured.handDebug);
+  assert.equal((await gallery()).total,before);
+  assert.equal((await history()).filter(r=>r.event==='motionArlo').length,1);
   // The first two matching frames after a long quiet period still count.
   assert.deepEqual(await frames([true],2),['hiss']);
   await frames([true],40);
+  await action('compareMotion',{id:'1',enabled:false});
+  assert.equal((await state()).comparison,undefined);
   assert.deepEqual(await frames([],24),['hiss','bark']);
   // Second placement, then the short loss of tracking seen in the live log.
   assert.deepEqual(await frames([true],2,60,true),['hiss','bark','hiss']);
@@ -236,6 +268,15 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.ok(soundLog.some(r=>r.source==='hand' && r.title==='Soft follow-up sent'));
   assert.ok(soundLog.some(r=>r.kind==='hand' && r.title==='Soft follow-up cancelled'));
   assert.ok(soundLog.find(r=>r.event==='trigger').photo);
+  await frames([],76);
+  // Another confirmed visit within the 30 second sound cooldown has its own frame.
+  const visits=notices().length;
+  assert.deepEqual(await frames([false],2),[2,2,2,'hiss','bark']);
+  assert.equal(notices().length,visits+1);
+  const cooldown=notices().at(-1);
+  assert.equal(cooldown.kind,'cat');
+  for(let n=0;n<50 && (await gallery()).total<savedBeforeSoft+4;n++) await wait(20);
+  assert.equal(readFileSync(join(root,'alert-photos',cooldown.id+'.jpg'),'utf8'),cooldown.frame);
   await frames([],76);
   await action('softHandTones',{enabled:false});
   assert.equal((await state()).softHandTones,false);

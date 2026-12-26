@@ -63,7 +63,7 @@ export async function grabFrame({fullRate=true,preview=false}={}) {
   if (pc.connectionState!=='connected'||video.readyState<2||!video.videoWidth) return null;
   // Run in the call page, before JPEG encoding, transfer and Vision. Compare
   // with the last sample sent for analysis so slow changes can accumulate.
-  let idle=false;
+  let idle=false, motionStart=false;
   if (fullRate) {
     window.motion=null;
   } else {
@@ -88,6 +88,7 @@ export async function grabFrame({fullRate=true,preview=false}={}) {
         cluster=Math.max(cluster,++blocks[block]);
         if (++changes>=8 && cluster>=4) {
           // Feed this frame AND subsequent still frames to the detector.
+          motionStart=now>=scan.until;
           scan.until=now+1200;
           break;
         }
@@ -104,7 +105,7 @@ export async function grabFrame({fullRate=true,preview=false}={}) {
   if (canvas.width!==960) canvas.width=960;
   if (canvas.height!==height) canvas.height=height;
   canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-  return {idle,jpeg:canvas.toDataURL('image/jpeg',0.88).split(',')[1]};
+  return {idle,motionStart,jpeg:canvas.toDataURL('image/jpeg',0.88).split(',')[1]};
 }
 
 // Decode once per call, before accepting any detections.
@@ -176,7 +177,7 @@ export function startCall(camera,onFrame,onFailure,capturePlan) {
     await prepareSounds(page);
     while(!closed){
       const sample=await page.evaluate(grabFrame,capturePlan());
-      if (sample&&!closed) onFrame(sample.jpeg && Buffer.from(sample.jpeg,'base64'),sample.idle);
+      if (sample&&!closed) onFrame(sample.jpeg && Buffer.from(sample.jpeg,'base64'),sample.idle,sample.motionStart);
     }
   }
   start().catch(()=>{if(!closed)onFailure();});

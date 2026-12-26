@@ -1,0 +1,16 @@
+{
+  "outputDirectory": "public",
+  "regions": ["arn1"],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {"key":"Content-Security-Policy","value":"default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'"},
+        {"key":"Referrer-Policy","value":"no-referrer"},
+        {"key":"X-Content-Type-Options","value":"nosniff"},
+        {"key":"X-Robots-Tag","value":"noindex, nofollow"},
+        {"key":"Cache-Control","value":"no-cache"}
+      ]
+    }
+  ]
+}

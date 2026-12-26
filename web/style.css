@@ -58,6 +58,9 @@ canvas.edit{cursor:crosshair;touch-action:manipulation}
 .facts small{color:var(--muted);font:13px var(--mono);letter-spacing:0;margin-left:4px}
 p{font-size:14px;margin:9px 0 0}
 #measurement{font-size:12px;line-height:1.5;margin-top:12px}
+#motionOptions{margin-top:16px}
+#motionReadout{margin-top:12px;border-left:3px solid #18714c;padding:4px 12px;font-size:14px}
+#motionStats{display:block;color:var(--muted);font-size:13px;margin-top:3px}
 .activity{background:#fffefa;border:1px solid #dce1d7;border-radius:17px;display:flex;flex-direction:column;min-width:0;box-shadow:0 4px 14px #132a2105}
 .feedTop{padding:18px 19px 13px;border-bottom:1px solid #e6e9e1}
 .feedTop h2{font-size:24px;letter-spacing:-.9px}
@@ -166,3 +169,12 @@ footer{padding:17px 0 22px;margin-top:30px;border-top:1px solid var(--rule);font
   .photoPreview{gap:7px}
   #photos{padding:5px 7px}
 }
+#pushPanel{display:grid;grid-template-columns:1.2fr 1fr;gap:22px;border-block:1px solid var(--rule);padding:21px 0;margin-bottom:24px}
+#pushPanel p,#pushPanel small{color:var(--muted);max-width:52ch;margin:5px 0}
+#openAlerts{color:#196043;font-weight:600;overflow-wrap:anywhere}
+#pairCode{display:block;font:600 clamp(17px,2.4vw,25px)/2.1 var(--mono);letter-spacing:.03em;user-select:all}
+#pushDevices .row{border-top:1px solid var(--rule);margin-top:12px;padding-top:12px;font-size:14px}
+#pushDevices span{margin-right:auto}
+#pushDevices button{padding:7px 10px}
+#pushOptions[aria-expanded=true]{background:var(--ink);color:white}
+@media(max-width:820px){#pushPanel{grid-template-columns:minmax(0,1fr)}}

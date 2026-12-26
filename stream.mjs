@@ -23,14 +23,14 @@ export async function videoArgs(sdk, camera) {
 
 // Retain only the newest complete frame if inference falls behind the camera.
 export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=()=>true,
-    {idle=()=>{},wantsPreview=()=>false}={}) {
+    {idle=()=>{},wantsPreview=()=>false,motion=()=>{}}={}) {
   const ff = camera ? null : spawn('/opt/homebrew/bin/ffmpeg', ['-nostdin','-loglevel','error',...args,
     '-an','-vf','fps=4,scale=960:-2','-q:v','4','-f','mjpeg','pipe:1'], {stdio:['ignore','pipe','ignore']});
   const vision = spawn('./detect', [], {stdio:['pipe','pipe','ignore']});
   let pending, processing, stopped = false, buffer = Buffer.alloc(0);
   let deadline = performance.now() + 25000;
   const timer = setInterval(() => { if (performance.now() > deadline) lost(); }, 1000);
-  const call = camera && startCall(camera,(jpeg,quiet)=>{
+  const call = camera && startCall(camera,(jpeg,quiet,motionStart)=>{
     const time=performance.now();
     if (quiet) {
       // A quiet stream must not mask a stuck detector or overtake a
@@ -42,6 +42,7 @@ export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=
     }
     pending={jpeg,time};
     send();
+    if (motionStart) motion(time);
   },lost,()=>({fullRate:fullRate(),preview:wantsPreview()}));
   if (call) close.play=call.play;
   function close() {

@@ -15,10 +15,28 @@
     <div class="heading">
       <h1>Kitchen bench</h1>
       <div class="row">
+        <button id="pushOptions" hidden aria-controls="pushPanel" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10a7 7 0 0 1 14 0v4l2 4H3l2-4zM10 21h4"/></svg>Notifications</button>
         <button id="options" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h11m4 0h3"/><circle cx="11" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>Settings</button>
         <button id="stop" hidden><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>Stop monitoring</button>
       </div>
     </div>
+    <section id="pushPanel" hidden aria-label="Push notifications">
+      <div>
+        <h2>Pet Guard alerts</h2>
+        <p>Pair one device at a time. Tap a cat or hand alert to see its photo for 48 hours. The Mac encrypts each copy before upload.</p>
+        <a id="openAlerts" target="_blank" rel="noopener noreferrer"></a>
+        <div id="pushDevices"></div>
+      </div>
+      <div>
+        <button id="pairPush" class="dark">Pair a device</button>
+        <div id="pushPending" hidden>
+          <strong>Enter this code in the installed app</strong>
+          <output id="pairCode"></output>
+          <div class="row"><button id="copyCode">Copy code</button><button id="cancelPush">Cancel</button><small id="pairExpiry"></small></div>
+        </div>
+        <p id="pushStatus" role="status"></p>
+      </div>
+    </section>
     <div class="dashboard">
       <section class="monitor" aria-label="Camera and detection">
         <div id="screen">
@@ -50,6 +68,10 @@
           <div><span>Analysis rate</span><strong id="fps">—</strong></div>
         </div>
         <p id="measurement">Counts reflect the retained log. Timing runs from the first matching frame on this Mac to the first queued sound, excluding camera and speaker delay.</p>
+        <div id="motionReadout" hidden>
+          <strong id="motionStatus"></strong>
+          <span id="motionStats"></span>
+        </div>
       </section>
       <section class="activity" aria-labelledby="activityTitle">
         <div class="feedTop">
@@ -86,6 +108,10 @@
           <select id="camera" aria-label="Arlo camera"></select>
           <button id="preview">Preview camera</button>
           <p id="cameraHint"></p>
+          <div id="motionOptions" hidden>
+            <button id="compareMotion">Compare motion for 15 minutes</button>
+            <p id="motionHint">Compare Arlo notifications with motion detected on this Mac. Alerts stay unchanged.</p>
+          </div>
         </div>
       </div>
       <div class="setup-group">
@@ -115,7 +141,7 @@
     </section>
   </div>
   <div role="alert" id="error" hidden></div>
-  <footer>Apple Vision on this Mac · Video travels through Arlo Cloud · Alert photos stay on this Mac until you delete them</footer>
+  <footer>Apple Vision on this Mac · Video travels through Arlo Cloud · Original photos stay on this Mac until you delete them</footer>
 </main>
 <dialog id="photoViewer" aria-labelledby="photoTitle" aria-describedby="photoTime">
   <div class="photoHead line">

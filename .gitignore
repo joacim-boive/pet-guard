@@ -12,4 +12,6 @@ alert-photos/
 volume/
 runtime/
 *.tmp
+.vercel/
+push.json
 __pycache__/

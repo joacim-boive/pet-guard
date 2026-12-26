@@ -15,7 +15,7 @@ function error(message='') {
   el('error').textContent=message;
 }
 async function request(path, data) {
-  const options={headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000)};
+  const options={headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(data?.action?.endsWith('Push')?25000:5000)};
   if (data) Object.assign(options,{method:'POST',body:JSON.stringify(data)});
   const res=await fetch(path,options);
   if (res.status===403) {
@@ -68,9 +68,61 @@ function draw() {
     ctx.fillText(label,x+8,y+size+2);
   }
 }
+let pushVersion;
+const pushStatus=message=>el('pushStatus').textContent=message;
+el('pushOptions').onclick=()=>{
+  const panel=el('pushPanel');
+  panel.hidden=!panel.hidden;
+  el('pushOptions').setAttribute('aria-expanded',String(!panel.hidden));
+};
+async function updatePush(action,id){
+  if(saving)return;
+  saving=true;
+  pushStatus('Working…');
+  try{
+    await request('/change',{action,id});
+    pushVersion=null;
+    await refresh();
+    if(action==='testPush')pushStatus('Test sent. Tap the notification to see the sample cat photo.');
+  }catch(e){pushStatus(e.message);}
+  finally{saving=false;}
+}
+el('pairPush').onclick=()=>updatePush('pairPush');
+el('cancelPush').onclick=()=>updatePush('cancelPush');
+el('copyCode').onclick=async()=>{
+  try{await navigator.clipboard.writeText(state.push.pending.code);pushStatus('Code copied.');}
+  catch{pushStatus('Select and copy the code above.');}
+};
+function renderPush(push){
+  el('pushOptions').hidden=!push;
+  if(!push){el('pushPanel').hidden=true;pushVersion=null;return;}
+  const version=JSON.stringify(push);
+  if(version===pushVersion)return;
+  pushVersion=version;
+  el('openAlerts').href=el('openAlerts').textContent=push.origin;
+  el('pairPush').hidden=!!push.pending;
+  el('pushPending').hidden=!push.pending;
+  el('pairCode').textContent=push.pending?.code.match(/.{4}/g).join(' ')||'';
+  el('pairExpiry').textContent=push.pending?'Expires at '+time(push.pending.expires):'';
+  el('pushDevices').replaceChildren(...push.devices.map(({id,label,added})=>{
+    const row=document.createElement('div'),name=document.createElement('span');
+    row.className='row';
+    name.textContent=label+' · '+new Date(added).toLocaleString();
+    const test=document.createElement('button'),remove=document.createElement('button');
+    test.textContent='Send test';
+    test.title='Send a sample cat photo without using the camera';
+    test.onclick=()=>updatePush('testPush',id);
+    remove.textContent='Remove';
+    remove.onclick=()=>{if(confirm('Stop notifications to this '+label+'?'))updatePush('removePush',id);};
+    row.append(name,test,remove);
+    return row;
+  }));
+  pushStatus(push.message);
+}
 function render() {
   const s=state;
   if (!s) return;
+  renderPush(s.push);
   const names=JSON.stringify(s.cameras.map(({id,name,model})=>[id,name,model]));
   if (names!==list) {
     list=names;
@@ -94,6 +146,18 @@ function render() {
   const battery=Number.isFinite(pick?.battery)?'Battery '+pick.battery+'%. ':'';
   el('cameraHint').textContent=battery+(s.armed?'Monitoring stays on when you close this tab.':!pick?.speaker?'Scrypted has no intercom for this camera. Try the Pro 5.':
     'Use continuous power. Silent preview lasts 15 minutes.');
+  const m=s.comparison;
+  el('motionOptions').hidden=!m&&!(s.armed&&pick?.motion&&s.canPlayClips);
+  el('compareMotion').textContent=m?'Stop comparison':'Compare motion for 15 minutes';
+  el('compareMotion').disabled=saving||(!m&&!active);
+  el('motionReadout').hidden=!m;
+  if(m) {
+    const phase=m.first?'Waiting for '+(m.first==='Mac'?'Arlo':'the Mac'):
+      m.raised?'Waiting for Arlo to clear':m.ready?'Ready for movement':'Waiting for quiet video';
+    el('motionStatus').textContent='Motion comparison · '+phase+' · Until '+time(m.until);
+    el('motionStats').textContent=(m.last?m.last+' · ':'')+'Mac first '+m.macFirst+' · Arlo first '+m.arloFirst+
+      ' · Ties '+m.tied+' · Mac only '+m.macOnly+' · Arlo only '+m.arloOnly;
+  }
   canvas.hidden=!active;
   el('blank').hidden=!!active;
   el('message').textContent=!s.connected?'Connecting to Scrypted':!pick?'Waiting for Arlo':current&&s.preview?s.status:'Ready for preview';
@@ -187,6 +251,7 @@ async function change(action,data={}) {
 }
 el('camera').onchange=el('level').oninput=render;
 el('preview').onclick=()=>change('preview',{id:el('camera').value});
+el('compareMotion').onclick=()=>change('compareMotion',{id:state.camera,enabled:!state.comparison});
 el('edit').onclick=()=>{draft=[];render();el('screen').scrollIntoView({block:'nearest'});};
 el('cancel').onclick=()=>{draft=null;error();render();};
 el('undo').onclick=()=>{draft.pop();render();};

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f6ef">
+  <meta name="apple-mobile-web-app-title" content="Pet Guard">
+  <title>Pet Guard Alerts</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <div><img src="/icon.svg" width="38" height="38" alt="">Pet Guard</div>
+    <button id="options" hidden aria-controls="setup" aria-expanded="false">Settings</button>
+  </header>
+  <main>
+    <section id="setup" aria-labelledby="heading">
+      <div id="hero" aria-hidden="true">
+        <svg viewBox="0 0 310 140" fill="none" stroke="#c6f0cb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 40V18h22m222 0h22v22M22 100v22h22m222 0h22v-22" opacity=".6"/>
+          <path d="M64 105h182M77 106v9m156-9v9"/>
+          <path d="M180 104c35 0 52-45 26-44-11 0-13 13-6 15" stroke="#ff7346" stroke-width="9"/>
+          <path d="M119 103l12-38h34l13 38z" fill="#ff7346" stroke="#ff7346"/>
+          <path d="M116 31q0-9 9-4l11 8q12-3 24 0l11-8q9-5 9 4v25c0 34-64 34-64 0Z" fill="#ff7346" stroke="#ff7346"/>
+          <path d="M132 50v7m32-7v7m-19 0h6l-3 3zm-10 34v12m20-12v12" stroke="#192f27" stroke-width="4"/>
+          <path d="M101 50l-10-4m10 17-11 4m105-17 10-4m-10 17 11 4"/>
+        </svg>
+      </div>
+      <p class="eyebrow">Kitchen bench</p>
+      <h1 id="heading">Catch every visit.</h1>
+      <p id="lead">Get a notification when Pet Guard spots a cat or a spread hand on the bench.</p>
+      <p id="install"></p>
+      <form id="pairing" hidden>
+        <label for="code">Pairing code</label>
+        <span id="hint">On the Mac dashboard, open <b>Notifications</b> and choose <b>Pair a device</b>.</span>
+        <input id="code" aria-describedby="hint" autocomplete="one-time-code" autocorrect="off" spellcheck="false" autocapitalize="characters" placeholder="XXXX XXXX XXXX XXXX" maxlength="24" required>
+        <button class="primary" id="pair">Check code</button>
+        <button class="primary" id="enable" type="button" hidden>Allow notifications</button>
+        <button type="button" id="reset" hidden>Use a different code</button>
+      </form>
+      <button id="disconnect" hidden>Turn off notifications on this device</button>
+    </section>
+    <p id="message" role="status">Opening your inbox…</p>
+    <section id="inbox" hidden aria-label="Notifications">
+      <p class="eyebrow">Kitchen bench</p>
+      <div class="title"><h1>Alerts</h1><span id="unread" aria-live="polite"></span></div>
+      <div class="tools">Last 48 hours <button id="markAll">Mark all as read</button></div>
+      <div id="alerts"></div>
+      <div id="empty" hidden><img src="/icon.svg" alt="" width="58" height="58"><h2>All quiet</h2>Cat and hand alerts will appear here.</div>
+    </section>
+  </main>
+  <dialog id="viewer" aria-labelledby="photoTitle" aria-describedby="photoTime">
+    <div class="photoHead">
+      <div><h2 id="photoTitle"></h2><time id="photoTime"></time></div>
+      <button id="closePhoto" aria-label="Close photo" autofocus>Done</button>
+    </div>
+    <div id="frame">
+      <img id="photo" hidden alt="">
+      <div id="feedback"><p role="status" id="photoStatus"></p><button id="retryPhoto" hidden>Try again</button></div>
+    </div>
+  </dialog>
+  <footer>Photos available for 48 hours · Originals stay on your Mac.</footer>
+</body>
+</html>

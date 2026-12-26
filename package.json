@@ -5,7 +5,8 @@
   "description": "Worktop cat alerts for Arlo cameras, powered by Apple Vision on macOS.",
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "replay": "scripts/replay.sh"
+    "replay": "scripts/replay.sh",
+    "test:alerts": "node --test test/push.mjs && node test/alerts.mjs"
   },
   "dependencies": {
     "@scrypted/client": "1.3.26",

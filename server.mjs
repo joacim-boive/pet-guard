@@ -1,10 +1,12 @@
 import {createServer} from 'node:http';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {readFileSync, writeFileSync, existsSync, renameSync} from 'node:fs';
 import {connectScryptedClient,videoArgs} from './bridge.mjs';
 import {Visit,HandRelease,AlertSequence,onBench,validZone,checkHand,samePlacement} from './guard.mjs';
 import {stream,play} from './stream.mjs';
 import {Activity,Observations} from './activity.mjs';
+import {MotionTrial} from './motion.mjs';
+import {AlertSender} from './push/index.mjs';
 
 // The SDK normally logs its login response, which contains a local session token.
 console.log = () => {};
@@ -23,9 +25,17 @@ const testedClips=new Set();
 const activity=new Activity('../activity.json');
 const observations=new Observations();
 const log=(...args)=>activity.add(cfg.camera,...args);
+const alerts=new AlertSender('../push.json',(title,detail)=>log('system',title,detail));
+function captureAlert(row,jpeg,detections){
+  // Both destinations get the exact frame that confirmed the event, even
+  // when the camera speaker is busy or a previous visit is in cooldown.
+  const id=randomUUID();
+  activity.capture(row,jpeg,detections,latest,id);
+  alerts.notify(row.kind,row.time,id,jpeg);
+}
 setInterval(()=>activity.prune(),60000).unref();
 log('system','Monitor started',cfg.armed?cfg.handDebug?'Cat alerts and hand debugging enabled':'Cat alerts enabled':'Monitoring off');
-let catFirst,catVisit,videoStalled=false;
+let catFirst,videoStalled=false;
 function save() {
   writeFileSync(prefs+'.tmp',JSON.stringify(cfg));
   renameSync(prefs+'.tmp',prefs);
@@ -38,6 +48,11 @@ const sequence=new AlertSequence();
 let pendingCat=false;
 let lastClear=0;
 let trial=null, handResult=null;
+let comparison;
+function stopComparison(reason) {
+  comparison?.stop(reason);
+  comparison=undefined;
+}
 const handLossMs=500, handResetMs=800;
 const handSoundBusy=()=>!!(speaker?.hand || trial?.sequence.next);
 function beginHand(repeat,persistent=false) {
@@ -134,7 +149,7 @@ function handFrame(test,hands,t,jpeg) {
   cue(false,clip,when=>{test.result[clip+'ScheduledMs']=Math.round(when-test.first);},test);
   if (trigger) {
     test.placements=[match.placement];
-    activity.capture(trigger,jpeg,[match],latest);
+    captureAlert(trigger,jpeg,[match]);
   }
 }
 const monitoring = () => cfg.armed || Date.now() < previewUntil;
@@ -151,9 +166,10 @@ function cameras() {
   return Object.keys(sm.getSystemState()).map(id=>sm.getDeviceById(id))
     .filter(d=>d?.pluginId==='@scrypted/arlo' && d.interfaces.includes('VideoCamera'))
     .map(d=>({id:d.id,name:d.name,model:d.info?.model ?? '',speaker:d.interfaces.includes('Intercom'),
-      battery:d.batteryLevel, online:d.online}));
+      battery:d.batteryLevel, online:d.online, motion:d.interfaces.includes('MotionSensor')}));
 }
 function stopStream() {
+  stopComparison('Stream closed');
   finishHand(cfg.handDebug?'Video interrupted':'Preview stopped');
   pendingCat=false;
   sequence.cancel();
@@ -243,6 +259,8 @@ function cue(isTest,level=cfg.level,scheduled,test) {
   });
 }
 async function tick() {
+  comparison?.tick();
+  if (comparison?.stopped) comparison=undefined;
   if (!sdk) return connect();
   const camera=cameras().find(d=>d.id===cfg.camera);
   if (!monitoring() || !camera) {
@@ -256,6 +274,7 @@ async function tick() {
   if (job) {
     if (!job.close && Date.now()-job.start>45000) lost(job);
     else if (frame && !live()) {
+      stopComparison('Video stalled');
       if (!videoStalled) log('system','Video stalled','Waiting for fresh frames');
       videoStalled=true;
       status='Waiting for fresh video';
@@ -287,11 +306,16 @@ async function tick() {
       if (job!==current || !monitoring()) return;
       videoReceived(jpeg);
       observations.idle();
+      if (comparison) comparison.quiet=true;
       trial?.release?.heartbeat(t);
+    }
+    function motion(t) {
+      if (job===current) comparison?.record('Mac',t);
     }
     current.close=stream(args,(jpeg,results,t,frameTrial)=>{
       if (job!==current || !monitoring() || frameTrial!==trial) return;
       videoReceived(jpeg);
+      if (comparison) comparison.quiet=false;
       cats=results.map(box=>box.hand?checkHand(box,cfg.zone):{...box,inside:onBench(box,cfg.zone)});
       // Use capture time for tracking and rate, including release delays.
       // The photo and activity journal still use wall-clock timestamps.
@@ -315,8 +339,9 @@ async function tick() {
       }
       if (!previous && visit.occupied) {
         lastVisit=latest;
-        catVisit=log('cat','Cat visit confirmed',!cfg.armed?'Preview only':!entered?'Alert cooldown active':
+        const catVisit=log('cat','Cat visit confirmed',!cfg.armed?'Preview only':!entered?'Alert cooldown active':
           'Two frames · '+Math.max(0,Math.round(performance.now()-catFirst))+' ms',{event:'visit'});
+        if(cfg.armed) captureAlert(catVisit,jpeg,cats);
       }
       if (!seen && visit.occupied) status='Checking if the worktop is clear…';
       if (cfg.armed) {
@@ -328,7 +353,6 @@ async function tick() {
         if (!seen && !speaker?.hand) speaker?.abort();
         if (level && !speaker && camera.speaker) {
           cue(false,level);
-          if (start) activity.capture(catVisit,jpeg,cats,latest);
         }
         else if (level) {
           log('sound','Cat alert skipped',speaker?'Speaker in use':'Speaker unavailable',{source:'cat'});
@@ -336,13 +360,24 @@ async function tick() {
         }
         if (trial && !seen && !visit.occupied) handFrame(trial,hands,t,jpeg);
       }
-    },()=>lost(current),useCall ? device : null,()=>trial,fullRate,{idle,wantsPreview:()=>previewRequested});
+    },()=>lost(current),useCall ? device : null,()=>trial,fullRate,{idle,motion,wantsPreview:()=>previewRequested});
   } catch { lost(current); }
 }
 setInterval(()=>tick().catch(()=>{status='Scrypted connection error';}),1000);
 
 function check(p, message) { if (!p) throw Error(message); }
 function change({action,id,zone,level,profile,clip,repeat,enabled}) {
+  if (action==='compareMotion') {
+    check(id===cfg.camera && typeof enabled==='boolean','Select the active camera.');
+    if (!enabled) return stopComparison('Stopped');
+    if (comparison && !comparison.stopped) return;
+    const device=sdk?.systemManager.getDeviceById(id);
+    check(cfg.armed && live() && job?.close?.play && device?.interfaces.includes('MotionSensor'),
+      'Arm a live Arlo camera with motion events first.');
+    try { comparison=new MotionTrial(device,log); }
+    catch { throw Error('Could not listen for Arlo motion events.'); }
+    return;
+  }
   if (action==='softHandTones') {
     check(cfg.profile==='animals' && typeof enabled==='boolean','Choose a hand test sound.');
     check(!handSoundBusy(),'Wait for the current hand sounds to finish.');
@@ -499,6 +534,7 @@ createServer(async(req,res)=>{
       // Only a viewer needs the quiet scene encoded. This never requests inference.
       if (live() && Date.now()-latest>=500) previewRequested=true;
       return end(200,JSON.stringify({...cfg,cameras:cameras(),connected:!!sdk,status,live:live(),latest,
+        comparison:comparison?.state,push:alerts.state,
         activityVersion:activity.version,photoVersion:activity.photoVersion,photoError:!!activity.photoError,
         storageError:activity.storageError,fps:live()?observations.rate(performance.now()):null,
         cats:live()?cats:[],lastVisit,lastClear,nextLevel:sequence.next?.level??trial?.sequence.next?.level,canPlayClips:!!job?.close?.play,
@@ -512,9 +548,21 @@ createServer(async(req,res)=>{
         if (body.length>2048) return end(413);
       }
       const data=JSON.parse(body);
+      if (['pairPush','cancelPush','removePush','testPush'].includes(data.action)) {
+        check(alerts.state,'Set up a push sender on this Mac first.');
+        if(data.action==='pairPush') await alerts.pair();
+        if(data.action==='cancelPush') alerts.cancel();
+        if(data.action==='removePush') alerts.remove(data.id);
+        if(data.action==='testPush') {
+          check(typeof data.id==='string' && data.id,'Select a device.');
+          check(await alerts.test(data.id),'Push failed. Check this device’s notification settings.');
+        }
+        return end(204);
+      }
       if (data.action==='deletePhoto') {
         check(data.id===cfg.camera,'Select the current camera.');
         check(await activity.deletePhoto(cfg.camera,data.file),'Photo unavailable.');
+        void alerts.forgetPhoto(data.file).catch(()=>log('system','Push photo removal failed'));
         return end(204);
       }
       if (data.action==='clearActivity') {

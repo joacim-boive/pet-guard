@@ -9,7 +9,7 @@ const cwd=root+'/runtime';
 mkdirSync(cwd);
 writeFileSync(root+'/local-login','test-only');
 writeFileSync(root+'/ui-key','test-key');
-for(const f of ['web','guard.mjs','stream.mjs','camera-call.mjs','activity.mjs']) symlinkSync(resolve(f),cwd+'/'+f);
+for(const f of ['web','push','guard.mjs','motion.mjs','stream.mjs','camera-call.mjs','activity.mjs']) symlinkSync(resolve(f),cwd+'/'+f);
 copyFileSync('.build/detect',cwd+'/detect');
 copyFileSync('server.mjs',cwd+'/server.mjs');
 writeFileSync(cwd+'/bridge.mjs',`

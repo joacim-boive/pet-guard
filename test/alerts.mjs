@@ -1,0 +1,184 @@
+import {chromium} from '../.build/node_modules/playwright-core/index.mjs';
+import {createServer} from 'node:http';
+import {readFileSync,existsSync} from 'node:fs';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {setTimeout as wait} from 'node:timers/promises';
+import {randomUUID} from 'node:crypto';
+import {sealPhoto} from '../push/index.mjs';
+const example=readFileSync('docs/images/alert.jpg');
+const id=randomUUID(),time=Date.now();
+const {bytes,photo}=sealPhoto(example,id,time,'test-secret');
+let downloads=0;
+let corrupt=false;
+const {generateVAPIDKeys}=createRequire(new URL('../push/index.mjs',import.meta.url))('web-push');
+const {publicKey}=generateVAPIDKeys();
+const headers=JSON.parse(readFileSync('alerts/vercel.json')).headers[0].headers;
+const types={js:'text/javascript',html:'text/html',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
+let joins=0;
+const server=createServer(async(req,res)=>{
+  for(const h of headers)res.setHeader(h.key,h.value);
+  if(req.url==='/api/photo'){
+    assert.equal(req.method,'POST');
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    assert.deepEqual(JSON.parse(body),{action:'read',id,expires:photo.expires,proof:photo.proof});
+    if(++downloads===1){res.statusCode=404;res.end();return;}
+    res.setHeader('content-type','application/octet-stream');
+    res.setHeader('cache-control','no-store');
+    const data=Buffer.from(bytes,'base64');
+    if(corrupt)data[data.length-1]^=1;
+    res.end(data);
+    return;
+  }
+  if(req.url==='/api/pair'){
+    let body='';
+    for await(const chunk of req)body+=chunk;
+    const {action,code,label}=JSON.parse(body);
+    res.setHeader('content-type','application/json');
+    if(code!=='ABCDEF23456789GH'){res.statusCode=403;return res.end('{"error":"Invalid code."}');}
+    if(action==='join'){assert.equal(label,'Mac');joins++;}
+    return res.end(JSON.stringify(action==='check'?{publicKey}:{ok:true}));
+  }
+  const file='alerts/public'+(req.url==='/'?'/index.html':req.url);
+  if(!existsSync(file)){res.statusCode=404;res.end();return;}
+  res.setHeader('content-type',types[file.split('.').at(-1)]);
+  res.end(readFileSync(file));
+}).listen(0,'127.0.0.1');
+await once(server,'listening');
+const origin='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({channel:'chrome',headless:true});
+try{
+  const phone=await browser.newPage({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',viewport:{width:375,height:720}});
+  await phone.goto(origin);
+  assert.match(await phone.innerText('#install'),/Add to Home Screen/);
+  assert.equal(await phone.isVisible('#pairing'),false);
+  assert.ok(await phone.evaluate(()=>document.body.scrollWidth<=innerWidth));
+  await phone.close();
+  const context=await browser.newContext({viewport:{width:420,height:880}});
+  // Only device permission, push registration and visible OS notifications are mocked.
+  // The actual service worker, offline cache, IndexedDB and app UI run in Chrome.
+  await context.addInitScript(()=>{
+    Object.defineProperty(navigator,'platform',{value:'MacIntel'});
+    Object.defineProperty(Notification,'permission',{value:'granted'});
+    Notification.requestPermission=async()=>'granted';
+    PushManager.prototype.subscribe=async options=>{
+      if(!options.userVisibleOnly||options.applicationServerKey.byteLength!==65)throw Error('Missing subscription options');
+      return {endpoint:'https://test.invalid/device',toJSON(){return {endpoint:this.endpoint};}};
+    };
+    PushManager.prototype.getSubscription=async()=>localStorage.getItem('connected')?{endpoint:'https://test.invalid/device'}:null;
+  });
+  const errors=[];
+  const page=await context.newPage();
+  page.setDefaultTimeout(6000);
+  page.on('pageerror',e=>errors.push(e.message));
+  const cdp=await context.newCDPSession(page);
+  let registrationId;
+  cdp.on('ServiceWorker.workerRegistrationUpdated',({registrations})=>{
+    registrationId=registrations.find(r=>r.scopeURL===origin+'/')?.registrationId||registrationId;
+  });
+  await cdp.send('ServiceWorker.enable');
+  await page.goto(origin);
+  await page.waitForSelector('#pairing');
+  const worker=context.serviceWorkers()[0];
+  await worker.evaluate(()=>{
+    self.events=[];
+    self.registration.showNotification=async(title,opts)=>{self.events.push({title,...opts});};
+    self.registration.getNotifications=async()=>[];
+    navigator.setAppBadge=async n=>{self.badge=n;};
+    navigator.clearAppBadge=async()=>{self.badge=0;};
+  });
+  assert.match(await page.innerText('#install'),/Add to Dock/);
+  assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
+  if(process.env.PG_TEST_IMAGES)await page.screenshot({path:'.build/alerts-pair.png',fullPage:true});
+  await page.fill('#code','AAAA AAAA AAAA AAAA');
+  await page.click('#pair');
+  await page.getByText('Invalid code.').waitFor();
+  await page.fill('#code','abcd ef23 4567 89gh');
+  await page.click('#pair');
+  await page.click('#enable');
+  await page.waitForSelector('#empty');
+  assert.equal(joins,1);
+  const push=(id,kind,time=Date.now(),photo)=>cdp.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:JSON.stringify({id,kind,time,photo})});
+  const count=async n=>{
+    await page.getByText(n+' unread',{exact:true}).waitFor();
+    assert.equal(await worker.evaluate(()=>self.badge),n);
+  };
+  await push('first','cat');
+  await count(1);
+  await push('second','hand');
+  await count(2);
+  await push('first','cat');
+  await wait(150);
+  assert.equal(await worker.evaluate(()=>self.events.length),2);
+  assert.deepEqual(await page.locator('#alerts strong').allTextContents(),['Hand detected','Cat on the bench']);
+  if(process.env.PG_TEST_IMAGES)await page.screenshot({path:'.build/alerts-inbox.png',fullPage:true});
+  await page.locator('#alerts button').first().click();
+  await count(1);
+  await context.setOffline(true);
+  await page.reload();
+  await count(1);
+  await page.click('#markAll');
+  await count(0);
+  await context.setOffline(false);
+  await push('third','hand');
+  await count(1);
+  const tap=target=>worker.evaluate(target=>{
+    const event=new Event('notificationclick');
+    event.notification={close(){},data:{id:target}};
+    // A synthetic click cannot bring a browser window forward.
+    event.waitUntil=work=>work.catch(e=>{if(e.name!=='InvalidAccessError')throw e;});
+    self.dispatchEvent(event);
+  },target);
+  await tap('third');
+  await count(0);
+  await push('old','cat',Date.now()-50*3600000);
+  await wait(150);
+  assert.equal(await page.locator('#alerts button').count(),3);
+  await push(id,'cat',time,photo);
+  await count(1);
+  assert.equal(downloads,0);
+  const link=await worker.evaluate(()=>self.events.at(-1).navigate);
+  assert.equal(link,origin+'/?alert='+id);
+  // iOS may follow the native notification URL with no notificationclick.
+  await page.goto(link);
+  await count(0);
+  await page.waitForSelector('#viewer[open] #photo');
+  assert.equal(page.url(),origin+'/');
+  assert.ok(await page.locator('#photo').evaluate(image=>image.naturalWidth>300&&image.src.startsWith('blob:')));
+  assert.equal(downloads,2);
+  assert.equal(await page.innerText('#photoTitle'),'Cat on the bench');
+  if(process.env.PG_TEST_IMAGES)await page.screenshot({path:'.build/view-notification.png'});
+  await page.click('#closePhoto');
+  await page.waitForFunction(()=>!document.querySelector('#photo').getAttribute('src'));
+  await tap(id);
+  await page.waitForSelector('#viewer[open] #photo');
+  await page.click('#closePhoto');
+  corrupt=true;
+  await page.click('#alerts .withPhoto');
+  await page.waitForSelector('#retryPhoto');
+  assert.equal(await page.isVisible('#photo'),false);
+  corrupt=false;
+  await page.click('#retryPhoto');
+  await page.waitForSelector('#photo');
+  await page.click('#closePhoto');
+  await page.reload();
+  await page.click('#alerts .withPhoto');
+  await page.waitForSelector('#photo');
+  await page.click('#closePhoto');
+  await page.goto('about:blank');
+  await tap(id);
+  await page.goto(origin);
+  await page.waitForSelector('#viewer[open] #photo');
+  assert.ok(await page.evaluate(()=>document.querySelector('#viewer').scrollWidth<=innerWidth));
+  assert.ok(await page.evaluate(async()=>{
+    const files=await (await caches.open('pet-guard-v3')).keys();
+    return files.length>0&&files.every(r=>!r.url.includes('/api/')&&!r.url.includes('?alert='));
+  }));
+  assert.deepEqual(errors,[]);
+  console.log('PASS install, pairing, push, duplicate suppression, badge, offline reload, expiry, tap with and without a window, encrypted photo, retry, read history and cache isolation.');
+}finally{
+  await browser.close();
+  server.close();
+}

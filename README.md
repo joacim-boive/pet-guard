@@ -9,6 +9,7 @@
   <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
   <a href="#try-it-with-your-hand">Hand test</a> &nbsp;·&nbsp;
   <a href="#see-who-visited">Alert photos</a> &nbsp;·&nbsp;
+  <a href="docs/notifications.md">Push notifications</a> &nbsp;·&nbsp;
   <a href="docs/guide.md">Field guide</a> &nbsp;·&nbsp;
   <a href="LICENSE">MIT license</a>
 </p>
@@ -113,6 +114,12 @@ One camera estimates the pose from the hand landmarks and the worktop outline. A
 
 **End hand debugging** stops hand-triggered alerts and keeps cat alerts running. Live hand debugging stays enabled across reconnects and logins until you switch it off.
 
+## Push notifications
+
+[Set up Pet Guard Alerts](docs/notifications.md) to receive confirmed cat and hand alerts on a Mac and iPhone. Install the app from Safari, then choose **Notifications → Pair a device** in the Mac dashboard. Use a new code for each device. Tap one alert to mark it read, or choose **Mark all as read** to clear that device’s badge.
+
+Tap a new cat or hand notification to open the exact frame that triggered it. Choose **View photo** to reopen a read alert. Each photo is available in the app for 48 hours. The Mac encrypts a copy before sending it to private Vercel storage and delivers its key to paired devices over Web Push. The dashboard, camera controls and original photos stay on the Mac.
+
 ## See who visited
 
 ![A saved alert photo with a detection outline around the cat, a local timestamp, and controls to hide the outline, delete or save the photo](docs/images/alert.jpg)
@@ -125,13 +132,14 @@ One camera estimates the pose from the hand landmarks and the worktop outline. A
 | --- | --- |
 | Activity log | Rolling **48 hours**. Clearing it leaves the photos intact. |
 | Alert photos | **Until you delete them**. Follow-up barks never add a duplicate. |
+| Push photo access | **48 hours** for paired devices. Opening the photo requires an internet connection. |
 | Live video | Pet Guard processes frames in memory. Arlo's own recording settings still apply. |
 
 Video travels through Arlo Cloud. Detection runs on your Mac, and the dashboard listens on loopback. Photos may include people in view. Keep the launcher URL and the contents of `~/Library/Application Support/Pet Guard/` private.
 
 ## How it works
 
-The monitor checks the newest frame available. Two consecutive detections at **60% confidence** or higher confirm a visit. Five seconds of observed absence reset the worktop. New cat alerts are at least 30 seconds apart.
+The monitor checks the newest frame available. Two consecutive detections at **60% confidence** or higher confirm a visit. Five seconds of observed absence reset the worktop. New cat sounds are at least 30 seconds apart. Push notifications follow confirmed visits, including visits during the sound cooldown.
 
 A missing cat detection or a gap longer than 900 ms cancels a pending escalation. The dashboard's hiss timing starts with the first matching frame received by the Mac and ends when browser audio is queued. Camera transport and physical speaker latency are outside that measurement.
 
