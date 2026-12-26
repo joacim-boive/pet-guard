@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {randomBytes} from 'node:crypto';
 import {readFileSync, writeFileSync, existsSync, renameSync} from 'node:fs';
 import {connectScryptedClient,videoArgs} from './bridge.mjs';
-import {Visit,HandRelease,AlertSequence,onBench,validZone} from './guard.mjs';
+import {Visit,HandRelease,AlertSequence,onBench,validZone,checkHand,samePlacement} from './guard.mjs';
 import {stream,play} from './stream.mjs';
 import {Activity,Observations} from './activity.mjs';
 
@@ -17,6 +17,7 @@ const prefs = '../settings.json';
 const cfg = existsSync(prefs) ? JSON.parse(readFileSync(prefs)) :
   {camera:'', zone:[], level:1, armed:false};
 cfg.profile??='chirp';
+cfg.softHandTones=cfg.softHandTones===true;
 cfg.handDebug=cfg.handDebug===true && cfg.armed===true && cfg.profile==='animals' && validZone(cfg.zone);
 const testedClips=new Set();
 const activity=new Activity('../activity.json');
@@ -31,12 +32,14 @@ function save() {
 }
 let sdk, connecting=false, visit=new Visit(), job, speaker, tested=false;
 let status='Waiting for Scrypted', audio='', frame, latest=0, cats=[], lastVisit=0;
+let lastVideo=0, previewRequested=false;
 let retryAt=0, failures=0, previewUntil=0;
 const sequence=new AlertSequence();
 let pendingCat=false;
 let lastClear=0;
 let trial=null, handResult=null;
 const handLossMs=500, handResetMs=800;
+const handSoundBusy=()=>!!(speaker?.hand || trial?.sequence.next);
 function beginHand(repeat,persistent=false) {
   audio='';
   handResult={visible:0,sightings:0};
@@ -55,12 +58,12 @@ function finishHand(reason,allowRepeat=false,departure=null) {
   if (!trial) return;
   if (reason==='Timed out') log('system','Hand test expired');
   if (!trial.release && trial.visit.occupied && trial.sequence.next)
-    log('hand','Barks cancelled',reason);
+    log('hand',trial.result.soft?'Soft follow-up cancelled':'Barks cancelled',reason);
   trial.sequence.cancel();
   // An ordinary withdrawal cancels later barks. Let a confirmed, already
-  // queued hand-test hiss finish. Stops, cat priority and outages still abort.
-  const finishHiss=departure && speaker?.level==='hiss' && handResult.hissScheduledMs!=null;
-  if (speaker?.hand===trial && !finishHiss) speaker.abort();
+  // queued first cue finish. Stops, cat priority and outages still abort.
+  const finishFirst=departure && speaker?.level==='hiss' && handResult.hissScheduledMs!=null;
+  if (speaker?.hand===trial && !finishFirst) speaker.abort();
   handResult.reason=reason;
   if (cfg.handDebug || (allowRepeat && trial.repeat)) {
     trial.release=departure??new HandRelease(allowRepeat?handResetMs:2000);
@@ -74,8 +77,10 @@ function finishHand(reason,allowRepeat=false,departure=null) {
   cats=cats.filter(box=>!box.hand);
 }
 function handFrame(test,hands,t,jpeg) {
-  const seen=hands.some(box=>box.inside);
+  const candidates=hands.filter(box=>box.inside);
+  const hint=hands[0]?.reason;
   if (test.release) {
+    const seen=candidates.length>0;
     if (speaker && seen && test.release.ready) {
       status='Waiting for the speaker';
       return;
@@ -83,16 +88,23 @@ function handFrame(test,hands,t,jpeg) {
     if (!test.release.update(seen,t) || speaker) {
       const ready=test.release.ready && !speaker;
       if (ready && !test.release.announced) {
-        log('hand','Hand trigger ready','Place your hand inside the outline');
+        log('hand','Hand trigger ready','Rest your hand flat inside the outline with fingers spread');
         test.release.announced=true;
       }
-      status=ready?'Ready for another hand test':speaker?'Waiting for the speaker':
+      status=ready?(hint??'Ready for another hand test'):speaker?'Waiting for the speaker':
         seen?'Lift your hand out of the outline':'Resetting hand trigger…';
       return;
     }
     test.release=null;
     test.visit=new Visit();
+    test.placements=[];
     test.result=handResult={visible:0,sightings:0};
+  }
+  const match=candidates.find(box=>test.placements?.some(p=>samePlacement(p,box.placement)));
+  const seen=test.visit.occupied?!!match:candidates.length>0;
+  if (!test.visit.occupied) {
+    if (!match) test.visit.hits=0;
+    test.placements=candidates.map(box=>box.placement);
   }
   if (seen) handResult.sightings++;
   if (hands.length) handResult.visible++;
@@ -104,7 +116,7 @@ function handFrame(test,hands,t,jpeg) {
       test.departure??=new HandRelease(handResetMs);
       test.departure.update(false,t);
       if (t-test.departure.since>=handLossMs)
-        return finishHand('Hand left the area',true,test.departure);
+        return finishHand('Hand lifted or pose changed',true,test.departure);
       status='Checking hand position…';
       return;
     }
@@ -113,16 +125,26 @@ function handFrame(test,hands,t,jpeg) {
   if (!test.visit.occupied && (!test.visit.hits||t-test.visit.last>900)) test.first=t;
   const entered=test.visit.update(seen,t);
   const clip=test.sequence.cue(entered,seen,t,7,'animals');
-  status=test.visit.occupied?'Hand detected':seen?'Confirming hand…':hands.length?'Bring your wrist into the outline':cfg.armed?'Watching for cats and hands':'Waiting for hand';
+  status=test.visit.occupied?'Flat hand detected':seen?'Confirming flat hand…':hint??(cfg.armed?'Watching for cats and hands':'Waiting for hand');
   if (!clip || speaker) return;
+  if (entered) test.result.soft=cfg.softHandTones;
   const elapsed=()=>Math.round(performance.now()-test.first);
   handResult[clip+'CommandMs']=elapsed();
   const trigger=entered && log('hand','Hand trigger confirmed','Two frames · '+handResult.hissCommandMs+' ms',{event:'trigger'});
   cue(false,clip,when=>{test.result[clip+'ScheduledMs']=Math.round(when-test.first);},test);
-  if (trigger) activity.capture(trigger,jpeg,hands,latest);
+  if (trigger) {
+    test.placements=[match.placement];
+    activity.capture(trigger,jpeg,[match],latest);
+  }
 }
 const monitoring = () => cfg.armed || Date.now() < previewUntil;
-const live = () => !!frame && Date.now()-latest < 2500;
+const live = () => !!frame && Date.now()-lastVideo < 2500;
+// Motion starts a burst. Once Vision has a candidate, even a completely
+// still subject needs fresh observations through confirmation and release.
+function fullRate() {
+  return !live() || !cfg.armed || !!speaker || cats.length>0 || observations.tracking || visit.occupied ||
+    !!(trial && (trial.release ? !trial.release.ready : trial.visit.occupied));
+}
 function cameras() {
   if (!sdk) return [];
   const sm=sdk.systemManager;
@@ -140,7 +162,8 @@ function stopStream() {
   job=null;
   frame=null;
   cats=[];
-  latest=0;
+  latest=lastVideo=0;
+  previewRequested=false;
   observations.reset();
   videoStalled=false;
 }
@@ -180,24 +203,29 @@ function cue(isTest,level=cfg.level,scheduled,test) {
   ctrl.hand=test;
   ctrl.level=level;
   speaker = ctrl;
-  const label=typeof level==='string'?level:'level '+level;
+  // Keep the original stages and cancellation rules. Substitute the quiet
+  // level 2 double tone only for hand tests, never for a cat or speaker check.
+  const soft=test?.result.soft===true;
+  const output=soft?2:level;
+  const label=soft?'soft double tone':typeof level==='string'?level:'level '+level;
   audio = 'Sending '+label+'…';
   const timer = setTimeout(()=>ctrl.abort(),12000);
   const target=sdk.systemManager.getDeviceById(cfg.camera);
   const source=isTest?'control':test?'hand':'cat';
-  const name=level==='bark'?'Three barks':level==='hiss'?'Hiss':'Chirp at level '+level;
+  const name=soft?(level==='bark'?'Soft follow-up':'Soft double tone'):
+    level==='bark'?'Three barks':level==='hiss'?'Hiss':'Chirp at level '+level;
   const cause=isTest?'Speaker check':test?'Hand trigger':'Cat trigger';
   const first=test?.first??catFirst;
   const queued=when=>{
     scheduled?.(when);
     const delayMs=!isTest&&Number.isFinite(first)?Math.max(0,Math.round(when-first)):undefined;
     log('sound',name+' queued',cause+(delayMs==null?'':' · '+delayMs+' ms from first frame'),
-      {source,event:level==='hiss'?'hiss':'queued',delayMs});
+      {source,event:level==='hiss'?(soft?'softTone':'hiss'):'queued',delayMs});
   };
-  const playback=job?.close?.play ? job.close.play(level,ctrl.signal,queued) : play(sdk,target,level,ctrl.signal);
+  const playback=job?.close?.play ? job.close.play(output,ctrl.signal,queued) : play(sdk,target,output,ctrl.signal);
   playback.then(()=>{
     ctrl.signal.throwIfAborted();
-    if (isTest || test) {
+    if (isTest || (test && !soft)) {
       if (typeof level==='string') testedClips.add(level);
       tested=cfg.profile==='animals'?testedClips.size===2:true;
     }
@@ -243,16 +271,31 @@ async function tick() {
     if (cfg.armed && cfg.profile==='animals' && !useCall) throw Error('Waiting for integrated talk');
     const args=useCall ? null : await videoArgs(sdk,device);
     if (job!==current) return;
-    current.close=stream(args,(jpeg,results,t,frameTrial)=>{
-      if (job!==current || !monitoring() || frameTrial!==trial) return;
+    function videoReceived(jpeg) {
       if (!frame || videoStalled) log('system',videoStalled?'Video resumed':'Live video connected',
         cfg.armed?cfg.handDebug?'Watching for cats and hands':'Watching for cats':'Preview');
       videoStalled=false;
-      frame=jpeg;
-      latest=Date.now();
+      lastVideo=Date.now();
+      if (jpeg) {
+        frame=jpeg;
+        latest=lastVideo;
+        previewRequested=false;
+      }
       failures=0;
-      cats=results.map(cat=>({...cat,inside:onBench(cat,cfg.zone)}));
-      observations.frame(cats,latest,log);
+    }
+    function idle(t,jpeg) {
+      if (job!==current || !monitoring()) return;
+      videoReceived(jpeg);
+      observations.idle();
+      trial?.release?.heartbeat(t);
+    }
+    current.close=stream(args,(jpeg,results,t,frameTrial)=>{
+      if (job!==current || !monitoring() || frameTrial!==trial) return;
+      videoReceived(jpeg);
+      cats=results.map(box=>box.hand?checkHand(box,cfg.zone):{...box,inside:onBench(box,cfg.zone)});
+      // Use capture time for tracking and rate, including release delays.
+      // The photo and activity journal still use wall-clock timestamps.
+      observations.frame(cats,t,log);
       const hands=cats.filter(box=>box.hand);
       if (trial && !cfg.armed) return handFrame(trial,hands,t,jpeg);
       const seen=cats.some(cat=>!cat.hand && cat.inside);
@@ -293,13 +336,20 @@ async function tick() {
         }
         if (trial && !seen && !visit.occupied) handFrame(trial,hands,t,jpeg);
       }
-    },()=>lost(current),useCall ? device : null,()=>trial);
+    },()=>lost(current),useCall ? device : null,()=>trial,fullRate,{idle,wantsPreview:()=>previewRequested});
   } catch { lost(current); }
 }
 setInterval(()=>tick().catch(()=>{status='Scrypted connection error';}),1000);
 
 function check(p, message) { if (!p) throw Error(message); }
-function change({action,id,zone,level,profile,clip,repeat}) {
+function change({action,id,zone,level,profile,clip,repeat,enabled}) {
+  if (action==='softHandTones') {
+    check(cfg.profile==='animals' && typeof enabled==='boolean','Choose a hand test sound.');
+    check(!handSoundBusy(),'Wait for the current hand sounds to finish.');
+    cfg.softHandTones=enabled;
+    save();
+    return;
+  }
   if (action==='stop') {
     cfg.armed=false;
     cfg.handDebug=false;
@@ -405,12 +455,14 @@ function recordControl(data) {
   const title={
     stop:'Monitoring stopped',preview:'Preview requested',zone:'Worktop outline saved',
     arm:'Cat alerts armed',debugHand:'Hand debugging enabled',cancelHand:'Hand detection turned off',
+    softHandTones:cfg.softHandTones?'Soft hand tones enabled':'Soft hand tones disabled',
     profile:'Sound profile changed',hand:data.repeat?'Repeated hand test started':'Hand test started',
     test:'Speaker test requested'
   }[data.action];
   if (title) log('control',title,
     data.action==='profile'||data.action==='arm'?(cfg.profile==='animals'?'Hiss and three barks':'Chirps'):
     data.action==='test'?(data.clip==='hiss'?'Hiss':data.clip==='bark'?'Three barks':'Level '+cfg.level):
+    data.action==='softHandTones'?'Hand tests only · Cat alerts unchanged':
     data.action==='cancelHand'&&cfg.armed?'Cat alerts remain armed':'');
 }
 const assets={'/':['web/index.html','text/html; charset=utf-8'],'/app.js':['web/app.js','text/javascript'],
@@ -443,12 +495,15 @@ createServer(async(req,res)=>{
     }
     if (req.method==='GET' && path==='/activity')
       return end(200,JSON.stringify({rows:activity.list(cfg.camera),version:activity.version,camera:cfg.camera}),'application/json');
-    if (req.method==='GET' && path==='/state')
+    if (req.method==='GET' && path==='/state') {
+      // Only a viewer needs the quiet scene encoded. This never requests inference.
+      if (live() && Date.now()-latest>=500) previewRequested=true;
       return end(200,JSON.stringify({...cfg,cameras:cameras(),connected:!!sdk,status,live:live(),latest,
         activityVersion:activity.version,photoVersion:activity.photoVersion,photoError:!!activity.photoError,
-        storageError:activity.storageError,fps:live()?observations.rate(Date.now()):null,
+        storageError:activity.storageError,fps:live()?observations.rate(performance.now()):null,
         cats:live()?cats:[],lastVisit,lastClear,nextLevel:sequence.next?.level??trial?.sequence.next?.level,canPlayClips:!!job?.close?.play,
-        hand:!!trial,repeatUntil:trial?.until&&trial.repeat?trial.until:null,handResult,preview:monitoring(),tested,testedClips:[...testedClips],busy:!!speaker,audio}), 'application/json');
+        hand:!!trial,handSoundBusy:handSoundBusy(),repeatUntil:trial?.until&&trial.repeat?trial.until:null,handResult,preview:monitoring(),tested,testedClips:[...testedClips],busy:!!speaker,audio}), 'application/json');
+    }
     if (req.method==='GET' && path==='/frame') return live()?end(200,frame,'image/jpeg'):end(204);
     if (req.method==='POST' && path==='/change' && req.headers.origin===origin) {
       let body='';

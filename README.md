@@ -17,6 +17,8 @@
 
 Pet Guard watches a part of your kitchen through an **Arlo Pro 5**. Draw the worktop once. When Apple Vision sees a cat inside that outline twice in a row, your Mac saves the triggering frame and asks the camera to play a sound.
 
+While armed, the Pro 5 stream uses a small motion check on the Mac. A change sends the same frame to Apple Vision. Checks continue at full speed while the subject stays visible, even when it stops moving. **0 fps** on a quiet counter means Vision is idle. The camera stays connected and the preview keeps updating.
+
 With the animal sounds selected, the camera **hisses once**. If the cat is still there four seconds later, it **barks three times**. If the cat leaves, the barks are cancelled. You can also choose a short chirp.
 
 > The screenshots show the real dashboard running against a generated kitchen scene and a simulated speaker. The times are examples. No household footage is included.
@@ -96,11 +98,18 @@ Once you hear the expected sound from the correct camera, select **Arm Pet Guard
 
 You can check the entire path from detection to sound without putting a cat on the counter. In the Pro 5 animal-sound profile, choose **Test with hand** during preview or **Enable hand debugging** while armed.
 
+For quieter testing, switch on **Soft hand tones** under the live view. A hand triggers the level 2 double tone, with the same tone again after four seconds if you keep your hand in place. Cat alerts still use the hiss and three barks. The switch is saved on this Mac.
+
+With **Soft hand tones** off, hand tests use the animal sounds.
+
 | Try this | What you should see or hear |
 | --- | --- |
-| Rest the heel of an open hand inside the outline, palm facing the camera. | A hand box, a confirmed trigger, a timestamped photo and a hiss. |
+| Hold a fist over the counter or keep your fingers together. | No hand alert or new hand photo. |
+| Rest your hand palm down inside the outline, all five fingers spread. Keep your wrist and fingertips in view. | A green hand box, a confirmed trigger, a timestamped photo and a hiss. |
 | Withdraw after the hiss. | The pending barks are cancelled. |
 | In repeat mode, lift your hand until **Hand trigger ready** appears, then place it back for 6–8 seconds. | A new photo and hiss, followed by three barks if your hand remains visible. |
+
+One camera estimates the pose from the hand landmarks and the worktop outline. A hand hovering very close to the worktop can look the same as a hand resting on it.
 
 **End hand debugging** stops hand-triggered alerts and keeps cat alerts running. Live hand debugging stays enabled across reconnects and logins until you switch it off.
 

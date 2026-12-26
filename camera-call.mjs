@@ -56,17 +56,55 @@ class Signaling {
 
 // Only request another frame once the previous JPEG has left the page.
 // The stream watchdog closes the page if fresh frames stop arriving.
-export async function grabFrame() {
+export async function grabFrame({fullRate=true,preview=false}={}) {
   const {video,pc}=window;
   await new Promise(resolve=>video.requestVideoFrameCallback(resolve));
   if (pc.connectionState==='failed'||pc.connectionState==='closed') throw Error('Video disconnected');
   if (pc.connectionState!=='connected'||video.readyState<2||!video.videoWidth) return null;
+  // Run in the call page, before JPEG encoding, transfer and Vision. Compare
+  // with the last sample sent for analysis so slow changes can accumulate.
+  let idle=false;
+  if (fullRate) {
+    window.motion=null;
+  } else {
+    const scan=window.motion??={surface:new OffscreenCanvas(128,72),until:0};
+    const now=performance.now();
+    const ctx=scan.surface.getContext('2d',{alpha:false,willReadFrequently:true});
+    ctx.globalCompositeOperation='copy';
+    ctx.imageSmoothingQuality='medium';
+    ctx.drawImage(video,0,0,128,72);
+    const pixels=ctx.getImageData(0,0,128,72).data;
+    if (scan.reference) {
+      // Scattered codec noise is common on the Arlo stream. Require a
+      // small cluster within this same frame, never a second motion event.
+      const blocks=new Uint8Array(32*18);
+      let changes=0,cluster=0;
+      for (let i=0;i<pixels.length;i+=4) {
+        const delta=Math.abs(pixels[i]-scan.reference[i])+
+          Math.abs(pixels[i+1]-scan.reference[i+1])+Math.abs(pixels[i+2]-scan.reference[i+2]);
+        if (delta<45) continue;
+        const x=(i/4)%128, y=Math.floor(i/(4*128));
+        const block=Math.floor(y/4)*32+Math.floor(x/4);
+        cluster=Math.max(cluster,++blocks[block]);
+        if (++changes>=8 && cluster>=4) {
+          // Feed this frame AND subsequent still frames to the detector.
+          scan.until=now+1200;
+          break;
+        }
+      }
+    }
+    // Keep the baseline across quiet frames, including dashboard refreshes.
+    // A decoded idle frame is proof of live video, never a Vision request.
+    idle=!!scan.reference && now>=scan.until;
+    if (idle && !preview) return {idle};
+    if (!idle) scan.reference=pixels;
+  }
   const canvas=window.canvas??=document.createElement('canvas');
   const height=Math.round(960*video.videoHeight/video.videoWidth);
   if (canvas.width!==960) canvas.width=960;
   if (canvas.height!==height) canvas.height=height;
   canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-  return canvas.toDataURL('image/jpeg',0.88).split(',')[1];
+  return {idle,jpeg:canvas.toDataURL('image/jpeg',0.88).split(',')[1]};
 }
 
 // Decode once per call, before accepting any detections.
@@ -118,7 +156,7 @@ export async function playInCall(control,page,level,signal,scheduled) {
   }
 }
 
-export function startCall(camera,onFrame,onFailure) {
+export function startCall(camera,onFrame,onFailure,capturePlan) {
   let browser,page,control,closed=false;
   async function close(){
     if (closed) return;
@@ -137,8 +175,8 @@ export function startCall(camera,onFrame,onFailure) {
     if (!control) throw Error('No Arlo call controls');
     await prepareSounds(page);
     while(!closed){
-      const jpeg=await page.evaluate(grabFrame);
-      if (jpeg&&!closed) onFrame(Buffer.from(jpeg,'base64'));
+      const sample=await page.evaluate(grabFrame,capturePlan());
+      if (sample&&!closed) onFrame(sample.jpeg && Buffer.from(sample.jpeg,'base64'),sample.idle);
     }
   }
   start().catch(()=>{if(!closed)onFailure();});

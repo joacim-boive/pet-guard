@@ -19,6 +19,7 @@ During dependency installation, npm may print a deprecation warning about `glob@
 | Stage | Behaviour |
 | --- | --- |
 | Video | The Pro 5 opens a combined WebRTC call through Scrypted and headless Chrome. Other cameras use the FFmpeg fallback at four frames per second. Old frames are dropped when the detector falls behind. |
+| Motion | While armed on the Pro 5, the Mac compares 128 × 72 samples. Motion starts a 1.2-second burst of full checks on the first changed frame. Any detected subject keeps those checks running through confirmation and release. A quiet scene shows **0 fps** after startup. Fresh video keeps the connection alive and supplies the dashboard preview without sending periodic frames to Vision. Movement too subtle to pass the motion check can be missed. |
 | Detection | Apple Vision checks the full image for cats. A detection counts when its bottom centre lies inside a convex four-corner outline and confidence is at least 0.60. |
 | Entry | Two consecutive qualifying frames confirm a visit. If a cat is already present while you arm the preview, it may need to leave and return. |
 | Animal sounds | A hiss plays at entry. The first qualifying frame at least four seconds later requests three barks. There is no further escalation during the visit. |
@@ -30,9 +31,13 @@ During dependency installation, npm may print a deprecation warning about `glob@
 
 **Test with hand** allows a single attempt within two minutes. **Repeat for 15 minutes** allows multiple attempts during preview. A preview stream interruption ends these tests.
 
-With animal sounds armed, **Enable hand debugging** checks for hands and cats in the same frames. It stays on after reconnects and restarts. Cat visits take priority. Ordinary kitchen activity can trigger sounds and save photos while hand debugging is active.
+With animal sounds armed, **Enable hand debugging** checks for hands and cats in the same frames. It stays on after reconnects and restarts. Cat visits take priority.
 
-The first two in-zone hand detections start the hiss. Short tracking losses pause the decision to bark. After 500 ms of observed absence the barks are cancelled, while an already queued hiss can finish. A fresh placement can trigger after 800 ms of clear video and speaker release. After a reconnect, allow two seconds clear. Wait for **Hand trigger ready**.
+Rest your hand palm down with all five fingers spread. Keep the wrist, palm and fingertips inside the outline. The dot on the hand marks the palm. Pet Guard checks finger extension, gaps, palm proportions and position in two consecutive frames. A single view can only estimate contact with the worktop. Look at the live hint if the pose is rejected.
+
+Switch on **Soft hand tones** below the camera to use a quiet level 2 double tone for each stage of a hand test. Switch it off for the hiss and three barks. The switch works while armed, persists across restarts and locks during a hand sound sequence. It leaves cat alerts and the explicit speaker checks unchanged. Quiet tests do not count towards testing the animal clips before arming.
+
+Two matching frames start the first sound. Keep the hand still for the follow-up after four seconds. Short tracking losses pause the decision. After 500 ms without a matching pose the follow-up is cancelled, while an already queued first sound can finish. A fresh placement can trigger after 800 ms of clear video and speaker release. After a reconnect, allow two seconds clear. Wait for **Hand trigger ready**.
 
 ## Troubleshooting
 

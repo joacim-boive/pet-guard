@@ -53,7 +53,8 @@ function draw() {
     ctx.fillStyle=ctx.strokeStyle=color;
     ctx.strokeRect(c.x*w,c.y*h,c.w*w,c.h*h);
     ctx.beginPath();
-    ctx.arc((c.x+c.w/2)*w,(c.y+c.h)*h,6,0,Math.PI*2);
+    const [xDot,yDot]=c.palm??[c.x+c.w/2,c.y+c.h];
+    ctx.arc(xDot*w,yDot*h,6,0,Math.PI*2);
     ctx.fill();
     const label=(c.hand?'Hand ':'Cat ')+Math.round(c.confidence*100)+'%';
     const size=Math.max(18,Math.ceil(10*w/Math.max(1,canvas.clientWidth)));
@@ -102,7 +103,7 @@ function render() {
   el('status').textContent=s.handDebug&&s.status==='Ready for another hand test'?'Hand trigger ready · Cat alerts on':s.status;
   el('last').textContent=s.cats.length?s.cats.map(box=>
     (box.hand?'Hand':'Cat')+' '+Math.round(box.confidence*100)+'% · '+
-    (box.inside?'In zone':box.confidence<.60?'Low confidence':'Outside zone')).join(' / '):
+    (box.reason??(box.inside?(box.hand?'Flat hand in zone':'In zone'):box.confidence<.60?'Low confidence':'Outside zone'))).join(' / '):
     s.lastClear>s.lastVisit?'Clear since '+time(s.lastClear):s.lastVisit?'Last cat visit '+time(s.lastVisit):
     s.live?'No active detections':'Waiting for video';
   el('edit').disabled=!ready;
@@ -118,6 +119,11 @@ function render() {
   el('level').disabled=s.armed||s.busy;
   const animals=s.profile==='animals';
   el('trial').hidden=!s.hand&&(!animals||(!ready&&!s.armed)||!s.zone.length||!s.canPlayClips||!!draft);
+  el('softHandTones').setAttribute('aria-checked',String(!!s.softHandTones));
+  el('softHandTones').disabled=saving||!!s.handSoundBusy;
+  el('softHandTones').title=s.handSoundBusy?'Wait for this hand test to finish':
+    'Quiet double tones for hand tests only. Cat alerts keep the hiss and barks.';
+  el('softHint').hidden=el('trial').hidden;
   el('hand').textContent=s.handDebug?'End hand debugging':s.armed?'Enable hand debugging':s.hand?'End hand test':'Test with hand';
   el('hand').disabled=saving||(!s.hand&&!active);
   el('repeat').hidden=s.hand||s.armed;
@@ -125,10 +131,11 @@ function render() {
   el('timing').textContent=[
     s.handDebug?'Hand debugging stays on until stopped. Lift your hand out of the outline until the trigger is ready again.':'',
     s.repeatUntil?'Hand mode until '+time(s.repeatUntil)+'. Lift your hand for about a second between attempts.':'',
-    s.hand&&!timing?.reason?'Show your palm to the camera with your wrist in the outline. Hold for 8 seconds for both sounds.':timing?.reason,
+    s.hand?'Rest your hand palm down inside the outline. Spread all five fingers and hold still for 6 seconds for both sounds.':'',
+    timing?.reason,
     timing?.hissCommandMs && 'Trigger '+timing.hissCommandMs+' ms',
-    timing?.hissScheduledMs && 'Hiss queued for '+timing.hissScheduledMs+' ms',
-    timing?.barkScheduledMs && 'Barks queued for '+timing.barkScheduledMs+' ms',
+    timing?.hissScheduledMs && (timing.soft?'Soft double tone':'Hiss')+' queued for '+timing.hissScheduledMs+' ms',
+    timing?.barkScheduledMs && (timing.soft?'Soft follow-up':'Barks')+' queued for '+timing.barkScheduledMs+' ms',
     timing?.hissCommandMs && 'From first detected frame on Mac, excluding camera and speaker delay.'
   ].filter(Boolean).join(' · ');
   el('profile').value=s.profile;
@@ -194,12 +201,14 @@ el('test').onclick=()=>{
   if (confirm('Pets away from the speaker? Send a short chirp through this camera at level '+level()+'?')) change('test',{level:level()});
 };
 el('profile').onchange=()=>change('profile',{profile:el('profile').value});
+el('softHandTones').onclick=()=>change('softHandTones',{enabled:!state.softHandTones});
 el('hand').onclick=()=>{
   if(state.hand) change('cancelHand');
   else if(state.armed) {
     if(confirm('Enable hand-triggered sounds alongside cat alerts until you turn hand debugging off, including after login?')) change('debugHand');
   }
-  else if(confirm('Pets clear? Enable one hand-triggered hiss and conditional barks for up to two minutes?'))change('hand');
+  else if(confirm(state.softHandTones?'Enable one hand test with soft double tones for up to two minutes?':
+    'Pets clear? Enable one hand-triggered hiss and conditional barks for up to two minutes?'))change('hand');
 };
 el('repeat').onclick=()=>{
   if(confirm('Pets clear? Enable hand-triggered sounds for 15 minutes? Lift your hand out of the outline for about a second between attempts.')) change('hand',{repeat:true});

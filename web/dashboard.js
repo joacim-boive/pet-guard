@@ -107,7 +107,7 @@ export function dashboard(request,change) {
     el('clear').disabled=el('export').disabled=!rows.length;
     metric('catCount',rows.filter(row=>row.event==='visit').length);
     metric('handCount',rows.filter(row=>row.event==='trigger').length);
-    const last=rows.find(row=>row.event==='hiss'&&Number.isFinite(row.delayMs));
+    const last=rows.find(row=>['hiss','softTone'].includes(row.event)&&Number.isFinite(row.delayMs));
     metric('delay',last?.delayMs,'ms');
   }
   const filters=[...el('filters').children,el('photos')];

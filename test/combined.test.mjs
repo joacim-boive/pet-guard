@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import test from 'node:test';
+import {handFixture} from './hand-fixture.mjs';
 
 // Use the real monitor with an isolated settings directory, synthetic detections
 // and an intercom spy. Nothing in this process accesses Scrypted or a camera.
@@ -36,19 +37,22 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   `);
   writeFileSync(join(cwd,'stream.mjs'),`
     export const play=()=>{throw Error('wrong speaker');};
-    export function stream(args,frame,lost,camera,getTest){
+    export function stream(args,frame,lost,camera,getTest,fullRate,{idle,wantsPreview}){
       const cues=[];
       let stamp=0;
       let holdHiss=false,complete;
-      function input({items,count,step,hold}){
+      function input({items,count,step,hold,quiet}){
         if(items===null) { lost();return; }
         if(hold!==undefined) holdHiss=hold;
         if(!holdHiss) complete?.();
         for(let i=0;i<count;i++) {
           stamp+=step;
-          frame(Buffer.from(String(stamp)),items.map(hand=>({x:.3,y:.1,w:.25,h:.4,hand,confidence:.95})),stamp,getTest());
+          if (quiet) {
+            if (fullRate()) throw Error('Idle requested while following a subject');
+            idle(stamp,wantsPreview()?Buffer.from(String(stamp)):undefined);
+          } else frame(Buffer.from(String(stamp)),items,stamp,getTest());
         }
-        setImmediate(()=>process.send(cues));
+        setImmediate(()=>process.send({cues,fast:fullRate()}));
       }
       function close(){process.off('message',input);}
       close.play=async (clip,signal,scheduled)=>{
@@ -68,18 +72,29 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   const state=()=>fetch(origin+'/state',{headers}).then(r=>r.json());
   const history=()=>fetch(origin+'/activity',{headers}).then(r=>r.json()).then(data=>data.rows);
   const gallery=()=>fetch(origin+'/photos',{headers}).then(r=>r.json());
-  const action=async action=>{
-    const res=await fetch(origin+'/change',{headers,method:'POST',body:JSON.stringify({action})});
-    assert.equal(res.status,204,await res.text());
+  const action=async (action,options={},expected=204)=>{
+    const res=await fetch(origin+'/change',{headers,method:'POST',body:JSON.stringify({action,...options})});
+    assert.equal(res.status,expected,await res.text());
   };
   const start=async()=>{
     child=fork('server.mjs',[],{cwd,env:{...process.env,PET_GUARD_PORT:port}});
     assert.equal((await once(child,'message'))[0],'ready');
   };
+  let fast;
   async function frames(items,count=1,step=100,hold) {
     const reply=once(child,'message');
-    child.send({items,count,step,hold});
-    return (await reply)[0];
+    const detections=items?.map(item=>item===true?handFixture():item===false?
+      {x:.3,y:.1,w:.25,h:.4,hand:false,confidence:.95}:item)??null;
+    child.send({items:detections,count,step,hold});
+    const [result]=await reply;
+    if (result==='ready') return result;
+    fast=result.fast;
+    return result.cues;
+  }
+  async function idleVideo(count) {
+    const reply=once(child,'message');
+    child.send({items:[],count,step:100,quiet:true});
+    return (await reply)[0].cues;
   }
   await start();
   await frames([]);
@@ -94,13 +109,17 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.equal(live.repeatUntil,null);
   // Every item marks either a hand (true) or a cat (false).
   assert.deepEqual(await frames([],22),[]);
-  assert.deepEqual(await frames([true],2),['hiss']);
+  assert.equal(fast,false);
+  assert.deepEqual(await frames([true]),[]);
+  assert.equal(fast,true);
+  assert.deepEqual(await frames([true]),['hiss']);
   assert.deepEqual(await frames([true],40),['hiss','bark']);
   assert.deepEqual(await frames([true],20),['hiss','bark']);
   await frames([],23);
   assert.deepEqual(await frames([true],2),['hiss','bark','hiss']);
   await frames([],25);
   assert.deepEqual(await frames([true,false],2),['hiss','bark','hiss','hiss']);
+  assert.equal(fast,true);
   assert.equal((await state()).nextLevel,6);
   await action('cancelHand');
   const catOnly=await state();
@@ -133,6 +152,25 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.deepEqual(await frames([true],20),[]);
   assert.ok((await state()).handDebug);
   await frames([],80);
+  assert.equal(fast,false);
+  const before=(await gallery()).total;
+  for (const shape of ['fist','together','curled'])
+    assert.deepEqual(await frames([handFixture({shape})],8),[]);
+  // Palm at .86 is inside, little finger at .93 crosses the .90 edge.
+  assert.deepEqual(await frames([handFixture({x:.86})],4),[]);
+  assert.deepEqual(await frames([handFixture({x:.32})]),[]);
+  assert.deepEqual(await frames([handFixture({x:.67})]),[]);
+  assert.deepEqual(await frames([handFixture({shape:'fist'})],6),[]);
+  assert.equal((await gallery()).total,before);
+  assert.equal((await history()).filter(row=>row.event==='trigger').length,2);
+  await frames([],10);
+  const lastFrame=(await state()).latest;
+  assert.deepEqual(await idleVideo(180),[]);
+  const quiet=await state();
+  assert.ok(quiet.live && quiet.handDebug && quiet.armed);
+  assert.equal(quiet.latest,lastFrame);
+  assert.equal(quiet.fps,0);
+  // The first two matching frames after a long quiet period still count.
   assert.deepEqual(await frames([true],2),['hiss']);
   await frames([true],40);
   assert.deepEqual(await frames([],24),['hiss','bark']);
@@ -158,7 +196,60 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   await frames([true],2,50,true);
   assert.equal((await frames([true],1,1000)).at(-1),'aborted');
   assert.equal((await state()).nextLevel,undefined);
+  await frames([],25,100,false);
+  const held=await frames([true],2);
+  assert.equal(held.at(-1),'hiss');
+  assert.deepEqual(await frames([handFixture({shape:'fist'})],50),held);
+  assert.equal((await state()).nextLevel,undefined);
+  // Quiet hand tests share the same speaker, timing and photo rules. They
+  // must not change cat alerts or count as testing the real animal clips.
+  await action('softHandTones',{enabled:'yes'},400);
+  await action('softHandTones',{enabled:true});
+  assert.equal(JSON.parse(readFileSync(settings)).softHandTones,true);
+  const done=once(child,'exit');
+  child.kill();
+  await done;
+  await start();
+  await frames([],23);
+  const soft=await state();
+  assert.ok(soft.armed && soft.handDebug && soft.softHandTones);
+  const savedBeforeSoft=(await gallery()).total;
+  assert.deepEqual(await frames([true],2),[2]);
+  assert.ok((await state()).handSoundBusy);
+  await action('softHandTones',{enabled:false},400);
+  assert.deepEqual(await frames([true],39),[2]);
+  assert.deepEqual(await frames([true]),[2,2]);
+  const afterTone=await state();
+  assert.ok(afterTone.handResult.soft && !afterTone.handSoundBusy);
+  assert.equal(afterTone.tested,false);
+  assert.deepEqual(afterTone.testedClips,[]);
+  await frames([],12);
+  assert.deepEqual(await frames([true],2),[2,2,2]);
+  assert.deepEqual(await frames([],42),[2,2,2]);
+  assert.deepEqual(await frames([true,false],2),[2,2,2,'hiss']);
+  assert.deepEqual(await frames([false],40),[2,2,2,'hiss','bark']);
+  // The speaker spy returns immediately. Allow the photo writes to settle.
+  for(let n=0;n<50 && (await gallery()).total<savedBeforeSoft+3;n++) await wait(20);
+  assert.equal((await gallery()).total,savedBeforeSoft+3);
+  const soundLog=await history();
+  assert.ok(soundLog.some(r=>r.source==='hand' && r.event==='softTone' && r.title==='Soft double tone queued'));
+  assert.ok(soundLog.some(r=>r.source==='hand' && r.title==='Soft follow-up sent'));
+  assert.ok(soundLog.some(r=>r.kind==='hand' && r.title==='Soft follow-up cancelled'));
+  assert.ok(soundLog.find(r=>r.event==='trigger').photo);
+  await frames([],76);
+  await action('softHandTones',{enabled:false});
+  assert.equal((await state()).softHandTones,false);
+  assert.deepEqual((await frames([true],2)).slice(-1),['hiss']);
   await action('stop');
   const off=JSON.parse(readFileSync(settings));
   assert.ok(!off.armed && !off.handDebug);
+  await action('preview',{id:'1'});
+  assert.equal((await once(child,'message'))[0],'ready');
+  await frames([]);
+  await action('softHandTones',{enabled:true});
+  await action('hand');
+  assert.deepEqual(await frames([true],2),[2]);
+  assert.deepEqual(await frames([true],40),[2,2]);
+  assert.equal((await state()).hand,false);
+  await action('arm',{profile:'animals'},400);
 });

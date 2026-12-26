@@ -13,9 +13,84 @@ export function validZone(zone) {
 
 export function onBench(cat, zone) {
   if (!(cat.confidence >= 0.60) || !validZone(zone)) return false;
-  const foot = [cat.x + cat.w / 2, cat.y + cat.h];
-  const sides = zone.map((p,i) => cross(p, zone[(i+1)%4], foot));
+  return contains(zone,[cat.x + cat.w / 2, cat.y + cat.h]);
+}
+
+function contains(zone,point) {
+  const sides = zone.map((p,i) => cross(p, zone[(i+1)%4], point));
   return sides.every(v => v >= 0) || sides.every(v => v <= 0);
+}
+
+const distance=([x,y],[u,v])=>Math.hypot(x-u,y-v);
+const mean=points=>[0,1].map(axis=>points.reduce((sum,p)=>sum+p[axis],0)/points.length);
+const fingers=[5,9,13,17]; // MCP, PIP, DIP, tip for each finger in Detector.swift
+
+// For a bench receding into the picture, use its converging sides to
+// approximate the horizon and undo foreshortening at the palm. With a
+// top-down or ambiguous outline, measure the pose in image pixels instead.
+function benchPlane(zone,aspect,palm) {
+  const [a,b,c,d]=zone.toSorted((p,q)=>p[1]-q[1]);
+  const far=Math.abs(a[0]-b[0]), near=Math.abs(c[0]-d[0]);
+  const top=(a[1]+b[1])/2, bottom=(c[1]+d[1])/2;
+  const depth=bottom-top;
+  if (near<1.5*far || !far || depth<.1 ||
+      b[1]-a[1]>.2*depth || d[1]-c[1]>.2*depth) return ([x,y])=>[x*aspect,y];
+  const horizon=top-depth*far/(near-far);
+  const stretch=Math.min(3.5,Math.max(1,.8/(palm[1]-horizon)));
+  return ([x,y])=> {
+    const scale=(palm[1]-horizon)/(y-horizon);
+    return [(x-.5)*aspect*scale,(y-palm[1])*stretch*scale];
+  };
+}
+
+// A flat, splayed hand is a visual approximation of contact. A single
+// camera cannot distinguish every case of hovering just above the surface.
+export function checkHand({pose,aspect,...box},zone) {
+  const reject=reason=>({...box,inside:false,reason});
+  if (!validZone(zone) || !(box.confidence>=.60) || !Number.isFinite(aspect) || aspect<=0 ||
+      !Array.isArray(pose) || pose.length!==21 ||
+      !pose.every(p=>Array.isArray(p) && p.length===3 && p.every(v=>Number.isFinite(v) && v>=0 && v<=1)) ||
+      ![0,4,...fingers.flatMap(i=>[i,i+1,i+3])].every(i=>pose[i][2]>=.3))
+    return reject('Show all five fingers');
+  const wrist=pose[0], knuckles=mean(fingers.map(i=>pose[i]));
+  const palm=box.palm=mean([wrist,knuckles]);
+  if (![wrist,palm,pose[4],...fingers.map(i=>pose[i+3])].every(p=>contains(zone,p)))
+    return reject('Place the whole hand inside the outline');
+
+  const p=pose.map(benchPlane(zone,aspect,palm));
+  const base=mean(fingers.map(i=>p[i]));
+  const length=distance(p[0],base), width=distance(p[5],p[17]);
+  if (length<.015 || width<.38*length || width>1.45*length || distance(p[0],p[12])>4.1*width ||
+      Math.abs(cross(p[5],p[17],p[0]))<.55*length*width)
+    return reject('Rest your hand flat');
+  // A curled finger doubles back, even when Vision reports every joint.
+  for (const i of fingers) {
+    const [root,pip,dip,tip]=p.slice(i,i+4);
+    const reach=distance(root,tip);
+    const path=distance(root,pip)+distance(pip,dip)+distance(dip,tip);
+    if (reach<length*(i===17 ? .32 : .45) || reach<.9*path ||
+        distance(p[0],tip)<distance(p[0],root)+.65*reach)
+      return reject('Straighten your fingers');
+  }
+  // Check lateral separation along the knuckle line. A difference in
+  // finger length alone must not count as a gap between fingertips.
+  const across=([x,y])=>((x-p[5][0])*(p[17][0]-p[5][0])+
+    (y-p[5][1])*(p[17][1]-p[5][1]))/width**2;
+  const tips=fingers.map(i=>across(p[i+3]));
+  if (tips[3]-tips[0]<1.45 || tips.slice(1).some((t,i)=>t-tips[i]<.36) ||
+      across(p[4])>-.28 || distance(p[4],p[8])<.6*width ||
+      distance(p[1],p[4])<.82*(distance(p[1],p[2])+distance(p[2],p[3])+distance(p[3],p[4])))
+    return reject('Spread all five fingers');
+  return {...box,inside:true,placement:{palm,tip:mean(fingers.map(i=>pose[i+3])),aspect}};
+}
+
+// Match two frames of the same resting hand. Scale the allowed jitter with
+// its apparent size so a sweep across the worktop cannot confirm a placement.
+export function samePlacement(a,b) {
+  const pixels=([x,y])=>[x*a.aspect,y];
+  const shift=(p,q)=>distance(pixels(p),pixels(q));
+  const size=shift(a.palm,a.tip);
+  return shift(a.palm,b.palm)<=.16*size && shift(a.tip,b.tip)<=.24*size;
 }
 
 // A dropout in the video is not proof the cat left. Only count observed clear frames.
@@ -52,6 +127,16 @@ export class HandRelease {
   since = null;
   last = null;
   ready = false;
+  // Quiet video can preserve an existing release. Only analyzed frames
+  // can establish a new release, including after a genuine stream gap.
+  heartbeat(time) {
+    if (!this.ready) return;
+    if (time<this.last || time-this.last>900) {
+      this.since=null;
+      this.ready=false;
+    }
+    this.last=time;
+  }
   update(seen,time) {
     if (time<this.last || time-this.last>900) this.since=null;
     this.last=time;

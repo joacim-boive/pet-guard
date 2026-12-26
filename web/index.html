@@ -38,15 +38,18 @@
         </div>
         <div class="caption">
           <div><strong id="status">No stream</strong><span id="last">No visits yet</span></div>
-          <div class="row" id="trial" hidden><button id="hand">Test with hand</button><button id="repeat">Repeat for 15 minutes</button></div>
+          <div class="row" id="trial" hidden>
+            <button id="softHandTones" role="switch" aria-checked="false" aria-describedby="softHint"><span aria-hidden="true"></span>Soft hand tones</button>
+            <button id="hand">Test with hand</button><button id="repeat">Repeat for 15 minutes</button>
+          </div>
         </div>
         <div class="facts">
           <div><span>Cat visits</span><strong id="catCount">0</strong></div>
           <div><span>Hand triggers</span><strong id="handCount">0</strong></div>
-          <div><span>Last hiss queued</span><strong id="delay">—</strong></div>
+          <div><span>Last cue queued</span><strong id="delay">—</strong></div>
           <div><span>Analysis rate</span><strong id="fps">—</strong></div>
         </div>
-        <p id="measurement">Counts reflect the retained log. Hiss timing starts at the first matching frame on this Mac and excludes camera and speaker delay.</p>
+        <p id="measurement">Counts reflect the retained log. Timing runs from the first matching frame on this Mac to the first queued sound, excluding camera and speaker delay.</p>
       </section>
       <section class="activity" aria-labelledby="activityTitle">
         <div class="feedTop">
@@ -88,6 +91,7 @@
       <div class="setup-group">
         <div class="line"><h2>Bench outline</h2><button class="link" id="edit">Draw outline</button></div>
         <p id="zoneHint">Mark the four corners of the worktop in the live view.</p>
+        <p id="softHint" hidden>Soft hand tones replace both hand test sounds with a quiet double tone. Cat alerts keep the hiss and three barks.</p>
         <div class="row" id="editing" hidden><button id="undo">Undo</button><button id="cancel">Cancel</button><button class="dark" id="save">Save outline</button></div>
         <p id="timing" role="status"></p>
       </div>

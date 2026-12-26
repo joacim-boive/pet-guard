@@ -47,6 +47,10 @@ canvas.edit{cursor:crosshair;touch-action:manipulation}
 #last,footer,p,.retention,.facts span{color:var(--muted)}
 #last{display:block;margin-top:2px}
 #trial button{font-size:13px;padding:9px 12px}
+#trial #softHandTones{border-color:transparent;padding-inline:5px;gap:8px}
+#softHandTones span{display:flex;align-items:center;width:34px;height:20px;padding:3px;border-radius:20px;background:#69776f}
+#softHandTones span:before{content:"";width:14px;height:14px;border-radius:50%;background:white}
+#softHandTones[aria-checked=true] span{background:#18714c;justify-content:flex-end}
 .facts{border-block:1px solid var(--rule);padding:19px 0;align-items:stretch;gap:0}
 .facts>div{flex:1;display:grid;align-content:space-between;gap:6px;padding:0 4px 0 clamp(12px,1.55vw,26px);border-left:1px solid var(--rule)}
 .facts>div:first-child{padding-left:0;border-left:none}

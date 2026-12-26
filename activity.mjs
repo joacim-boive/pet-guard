@@ -162,7 +162,10 @@ export class Observations {
   tracks={};
   frames=[];
   reset() { this.tracks={}; this.frames=[]; }
+  get tracking() { return Object.values(this.tracks).some(track=>track.position!=='absent'); }
+  idle() { this.frames.length=0; }
   rate(now) {
+    if (!this.frames.length) return 0;
     const frames=this.frames.filter(t=>now-t<5000);
     if (frames.length<2) return null;
     return Math.round((frames.length-1)*1000/Math.max(1,now-frames[0]));
@@ -180,7 +183,7 @@ export class Observations {
       if (position!=='inside' && now-track.changed<(position==='absent'?400:120)) continue;
       const name=kind==='cat'?'Cat':'Hand';
       const title=position==='inside'?name+' in the zone':position==='outside'?name+' in view':name+' no longer visible';
-      const prefix=match?.confidence<.60?'Below the trigger threshold · ':position==='outside'?'Outside the trigger area · ':'';
+      const prefix=match?.reason?match.reason+' · ':match?.confidence<.60?'Below the trigger threshold · ':position==='outside'?'Outside the trigger area · ':'';
       const detail=match?prefix+Math.round(match.confidence*100)+'% confidence':'';
       log(kind,title,detail,{event:'sighting'});
       track.position=position;

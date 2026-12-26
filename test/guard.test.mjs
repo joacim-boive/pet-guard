@@ -57,6 +57,19 @@ test('a frozen feed cannot count towards release or trigger immediately after a 
   assert.equal(release.update(true,6000),false);
   assert.equal(release.ready,false);
 });
+test('idle camera heartbeats preserve a ready hand trigger without creating a release',()=>{
+  const release=new HandRelease();
+  for(let t=0;t<4000;t+=100) release.heartbeat(t);
+  assert.equal(release.ready,false);
+  for(let t=4000;t<=6000;t+=100) release.update(false,t);
+  for(let t=6100;t<=30000;t+=100) release.heartbeat(t);
+  assert.equal(release.update(true,30100),true);
+  for(let t=30200;t<=32500;t+=100) release.update(false,t);
+  assert.equal(release.ready,true);
+  release.heartbeat(34700);
+  assert.equal(release.ready,false);
+  assert.equal(release.update(true,34800),false);
+});
 test('finite two-pulse audio at all five levels, measured as PCM without playback',()=>{
   let last=0;
   for (let level=1;level<=5;level++) {
