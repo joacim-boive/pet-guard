@@ -1,0 +1,226 @@
+import {dashboard} from './dashboard.js';
+const el = id => document.getElementById(id);
+const updateDashboard=dashboard(request,change);
+if (location.hash) {
+  sessionStorage.setItem('key', location.hash.slice(1));
+  history.replaceState(null,'','/');
+}
+const key = sessionStorage.getItem('key');
+let state, draft, bitmap, stamp, list, saving=false;
+const canvas=el('view'), ctx=canvas.getContext('2d');
+const level=()=>Number(el('level').value);
+const time=ms=>new Date(ms).toLocaleTimeString();
+function error(message='') {
+  el('error').hidden=!message;
+  el('error').textContent=message;
+}
+async function request(path, data) {
+  const options={headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(5000)};
+  if (data) Object.assign(options,{method:'POST',body:JSON.stringify(data)});
+  const res=await fetch(path,options);
+  if (res.status===403) {
+    el('locked').hidden=false;
+    el('panel').hidden=true;
+    throw Error('Open the launcher to sign in.');
+  }
+  if (!res.ok) throw Error(await res.text());
+  return res;
+}
+function draw() {
+  if (!bitmap) return;
+  const {width:w,height:h}=bitmap;
+  canvas.width=w; canvas.height=h;
+  ctx.drawImage(bitmap,0,0);
+  const corners=draft||state.zone;
+  ctx.lineWidth=3;
+  ctx.strokeStyle='#ff8051';
+  ctx.beginPath();
+  corners.forEach(([x,y])=>ctx.lineTo(x*w,y*h));
+  if (corners.length===4) {
+    ctx.closePath();
+    ctx.fillStyle='rgba(255,111,55,.15)';
+    ctx.fill();
+  }
+  ctx.stroke();
+  for (const [x,y] of corners) {
+    ctx.beginPath();
+    ctx.arc(x*w,y*h,6,0,Math.PI*2);
+    ctx.fillStyle='#fff';
+    ctx.fill(); ctx.stroke();
+  }
+  for(const c of state.cats) {
+    const color=c.inside?'#91ffb6':'#fff';
+    ctx.fillStyle=ctx.strokeStyle=color;
+    ctx.strokeRect(c.x*w,c.y*h,c.w*w,c.h*h);
+    ctx.beginPath();
+    ctx.arc((c.x+c.w/2)*w,(c.y+c.h)*h,6,0,Math.PI*2);
+    ctx.fill();
+    const label=(c.hand?'Hand ':'Cat ')+Math.round(c.confidence*100)+'%';
+    const size=Math.max(18,Math.ceil(10*w/Math.max(1,canvas.clientWidth)));
+    ctx.font='bold '+size+'px sans-serif';
+    const width=ctx.measureText(label).width+16;
+    const x=Math.min(w-width,Math.max(0,c.x*w-1));
+    const y=Math.min(h-size-11,Math.max(size*4,c.y*h-size-10));
+    ctx.fillStyle='#10231eed';
+    ctx.fillRect(x,y,width,size+10);
+    ctx.fillStyle=color;
+    ctx.fillText(label,x+8,y+size+2);
+  }
+}
+function render() {
+  const s=state;
+  if (!s) return;
+  const names=JSON.stringify(s.cameras.map(({id,name,model})=>[id,name,model]));
+  if (names!==list) {
+    list=names;
+    el('camera').replaceChildren(...s.cameras.map(c=>new Option([c.name,c.model].filter(Boolean).join(' · '),c.id)));
+    el('camera').value=s.cameras.find(c=>c.id===s.camera)?.id ||
+      s.cameras.find(c=>/4060|pro 5/i.test(c.model+' '+c.name))?.id || s.cameras[0]?.id || '';
+  }
+  const pick=s.cameras.find(c=>c.id===el('camera').value);
+  const current=pick && pick.id===s.camera;
+  const active=current && s.live && !!bitmap;
+  updateDashboard(s,pick,active,draft);
+  const ready=active && !s.armed && !saving && !s.busy && !s.hand;
+  const mode=s.armed?(s.handDebug?'Cats + hands':'Armed')+(s.live?'':' · No video'):s.hand?'Hand test':s.preview?'Silent preview':'Disarmed';
+  el('mode').textContent=mode;
+  el('mode').classList.toggle('on',s.armed&&s.live);
+  el('setup').hidden=!!pick;
+  el('controls').hidden=!pick&&!s.armed;
+  el('camera').disabled=s.hand||s.armed||s.busy||!!draft;
+  el('preview').disabled=s.hand||s.armed||s.busy||!!draft||saving;
+  el('preview').textContent=current&&s.preview?'Extend preview':'Preview camera';
+  const battery=Number.isFinite(pick?.battery)?'Battery '+pick.battery+'%. ':'';
+  el('cameraHint').textContent=battery+(s.armed?'Monitoring stays on when you close this tab.':!pick?.speaker?'Scrypted has no intercom for this camera. Try the Pro 5.':
+    'Use continuous power. Silent preview lasts 15 minutes.');
+  canvas.hidden=!active;
+  el('blank').hidden=!!active;
+  el('message').textContent=!s.connected?'Connecting to Scrypted':!pick?'Waiting for Arlo':current&&s.preview?s.status:'Ready for preview';
+  el('hint').textContent=!pick?'Connected cameras will appear automatically.':
+    pick.online===false&&!active?'Scrypted reports the camera offline. Check power and the Arlo connection.':
+    current&&s.preview?'Looking for fresh frames…':'Select the Pro 5 and start a live preview.';
+  el('status').textContent=s.handDebug&&s.status==='Ready for another hand test'?'Hand trigger ready · Cat alerts on':s.status;
+  el('last').textContent=s.cats.length?s.cats.map(box=>
+    (box.hand?'Hand':'Cat')+' '+Math.round(box.confidence*100)+'% · '+
+    (box.inside?'In zone':box.confidence<.60?'Low confidence':'Outside zone')).join(' / '):
+    s.lastClear>s.lastVisit?'Clear since '+time(s.lastClear):s.lastVisit?'Last cat visit '+time(s.lastVisit):
+    s.live?'No active detections':'Waiting for video';
+  el('edit').disabled=!ready;
+  el('edit').hidden=!!draft;
+  el('edit').textContent=s.zone.length?'Redraw outline':'Draw outline';
+  canvas.classList.toggle('edit',!!draft);
+  el('editing').hidden=!draft;
+  el('undo').disabled=!draft?.length;
+  el('save').disabled=!ready||draft?.length!==4;
+  el('zoneHint').textContent=draft?(draft.length===4?'Check the outline and save.':'Click corner '+(draft.length+1)+' of 4, going around the edge of the worktop.'):
+    s.zone.length?'The dot under each cat marks where it stands. Green means it is in the zone.':'Mark the four corners of the worktop in the live view. Leave the floor and chairs outside.';
+  el('value').textContent=level()+' / 7';
+  el('level').disabled=s.armed||s.busy;
+  const animals=s.profile==='animals';
+  el('trial').hidden=!s.hand&&(!animals||(!ready&&!s.armed)||!s.zone.length||!s.canPlayClips||!!draft);
+  el('hand').textContent=s.handDebug?'End hand debugging':s.armed?'Enable hand debugging':s.hand?'End hand test':'Test with hand';
+  el('hand').disabled=saving||(!s.hand&&!active);
+  el('repeat').hidden=s.hand||s.armed;
+  const timing=s.handResult;
+  el('timing').textContent=[
+    s.handDebug?'Hand debugging stays on until stopped. Lift your hand out of the outline until the trigger is ready again.':'',
+    s.repeatUntil?'Hand mode until '+time(s.repeatUntil)+'. Lift your hand for about a second between attempts.':'',
+    s.hand&&!timing?.reason?'Show your palm to the camera with your wrist in the outline. Hold for 8 seconds for both sounds.':timing?.reason,
+    timing?.hissCommandMs && 'Trigger '+timing.hissCommandMs+' ms',
+    timing?.hissScheduledMs && 'Hiss queued for '+timing.hissScheduledMs+' ms',
+    timing?.barkScheduledMs && 'Barks queued for '+timing.barkScheduledMs+' ms',
+    timing?.hissCommandMs && 'From first detected frame on Mac, excluding camera and speaker delay.'
+  ].filter(Boolean).join(' · ');
+  el('profile').value=s.profile;
+  el('profile').disabled=!ready||!!draft||!s.canPlayClips;
+  el('tones').hidden=animals;
+  el('animals').hidden=!animals;
+  for (const clip of ['hiss','bark']) {
+    el(clip).disabled=!ready||!!draft||!s.canPlayClips;
+    el(clip).textContent=(s.testedClips.includes(clip)?'✓ ':'')+'Test '+(clip==='bark'?'barks':clip);
+  }
+  el('response').textContent=animals
+    ? 'One hiss, then three barks after 4 seconds only if the cat stays in view on the bench.'
+    : level()>5?'Start at 5 and increase one level every 8 seconds while the cat stays on the bench.':'One double chirp per visit.';
+  el('test').disabled=!ready||!pick?.speaker||!!draft;
+  el('audio').textContent=s.audio && (animals||s.level===level())?s.audio:s.armed?'':'Test with pets out of the room.';
+  el('arm').disabled=!ready||!pick?.speaker||!s.zone.length||!s.tested||(!animals&&level()!==s.level)||!!draft;
+  el('arm').hidden=s.armed;
+  el('stop').hidden=!s.preview&&!s.busy;
+  el('help').textContent=s.handDebug?'Ending hand debugging keeps cat alerts on. Stop monitoring turns both off.':s.armed?'Monitoring continues when this tab closes. A new visit requires a clear bench for 5 seconds and a 30-second cooldown.':animals?'Test both sounds and save the outline before arming.':'Choose a camera, save the outline and test the speaker to arm.';
+  draw();
+}
+async function refresh() {
+  const next=await (await request('/state')).json();
+  if (!state || next.armed || next.camera!==state.camera) el('level').value=next.level;
+  if (!next.live || state?.camera!==next.camera) {
+    bitmap?.close(); bitmap=null; stamp=null;
+  }
+  state=next;
+  el('panel').hidden=false;
+  if (next.live && stamp!==next.latest) {
+    const response=await request('/frame');
+    if (response.status===200) {
+      const newer=await createImageBitmap(await response.blob());
+      bitmap?.close(); bitmap=newer; stamp=next.latest;
+    }
+  }
+  render();
+}
+async function change(action,data={}) {
+  if (saving) return;
+  saving=true;
+  error();
+  try {
+    await request('/change',{action,...data});
+    draft=null;
+    await refresh();
+  } catch(e) { error(e.message); }
+  finally { saving=false; render(); }
+}
+el('camera').onchange=el('level').oninput=render;
+el('preview').onclick=()=>change('preview',{id:el('camera').value});
+el('edit').onclick=()=>{draft=[];render();el('screen').scrollIntoView({block:'nearest'});};
+el('cancel').onclick=()=>{draft=null;error();render();};
+el('undo').onclick=()=>{draft.pop();render();};
+el('save').onclick=()=>change('zone',{zone:draft});
+canvas.onclick=e=>{
+  if (!draft || draft.length===4) return;
+  const r=canvas.getBoundingClientRect();
+  draft.push([(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]);
+  render();
+};
+el('test').onclick=()=>{
+  if (confirm('Pets away from the speaker? Send a short chirp through this camera at level '+level()+'?')) change('test',{level:level()});
+};
+el('profile').onchange=()=>change('profile',{profile:el('profile').value});
+el('hand').onclick=()=>{
+  if(state.hand) change('cancelHand');
+  else if(state.armed) {
+    if(confirm('Enable hand-triggered sounds alongside cat alerts until you turn hand debugging off, including after login?')) change('debugHand');
+  }
+  else if(confirm('Pets clear? Enable one hand-triggered hiss and conditional barks for up to two minutes?'))change('hand');
+};
+el('repeat').onclick=()=>{
+  if(confirm('Pets clear? Enable hand-triggered sounds for 15 minutes? Lift your hand out of the outline for about a second between attempts.')) change('hand',{repeat:true});
+};
+for (const clip of ['hiss','bark']) el(clip).onclick=()=>{
+  if (confirm('Pets away from the speaker? Play '+(clip==='bark'?'three barks':'one hiss')+' through this camera?')) change('test',{profile:'animals',clip});
+};
+el('arm').onclick=()=>{
+  if (confirm('Did you hear the selected sounds at a comfortable volume from the correct camera? Start automatic alerts, including after login?')) change('arm',{level:level(),profile:state.profile});
+};
+el('stop').onclick=()=>change('stop');
+async function poll() {
+  try {
+    if (!saving) await refresh();
+    if (el('error').textContent==='Connection lost. Retrying…') error();
+  } catch {
+    el('mode').textContent='Offline';
+    el('panel').hidden=true;
+    if (el('locked').hidden) error('Connection lost. Retrying…');
+  }
+  setTimeout(poll,document.hidden?3000:state?.preview?180:1300);
+}
+if (key) poll();
+else el('locked').hidden=false;

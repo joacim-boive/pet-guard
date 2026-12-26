@@ -1,0 +1,15 @@
+node_modules/
+.build/
+.DS_Store
+*.log
+.env
+.env.*
+ui-key
+local-login
+settings.json
+activity.json
+alert-photos/
+volume/
+runtime/
+*.tmp
+__pycache__/

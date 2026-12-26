@@ -1,0 +1,477 @@
+import {createServer} from 'node:http';
+import {randomBytes} from 'node:crypto';
+import {readFileSync, writeFileSync, existsSync, renameSync} from 'node:fs';
+import {connectScryptedClient,videoArgs} from './bridge.mjs';
+import {Visit,HandRelease,AlertSequence,onBench,validZone} from './guard.mjs';
+import {stream,play} from './stream.mjs';
+import {Activity,Observations} from './activity.mjs';
+
+// The SDK normally logs its login response, which contains a local session token.
+console.log = () => {};
+process.umask(0o077);
+const port = Number(process.env.PET_GUARD_PORT || 9716);
+const origin = 'http://127.0.0.1:'+port;
+if (!existsSync('../ui-key')) writeFileSync('../ui-key',randomBytes(32).toString('hex'),{flag:'wx'});
+const key = readFileSync('../ui-key','utf8');
+const prefs = '../settings.json';
+const cfg = existsSync(prefs) ? JSON.parse(readFileSync(prefs)) :
+  {camera:'', zone:[], level:1, armed:false};
+cfg.profile??='chirp';
+cfg.handDebug=cfg.handDebug===true && cfg.armed===true && cfg.profile==='animals' && validZone(cfg.zone);
+const testedClips=new Set();
+const activity=new Activity('../activity.json');
+const observations=new Observations();
+const log=(...args)=>activity.add(cfg.camera,...args);
+setInterval(()=>activity.prune(),60000).unref();
+log('system','Monitor started',cfg.armed?cfg.handDebug?'Cat alerts and hand debugging enabled':'Cat alerts enabled':'Monitoring off');
+let catFirst,catVisit,videoStalled=false;
+function save() {
+  writeFileSync(prefs+'.tmp',JSON.stringify(cfg));
+  renameSync(prefs+'.tmp',prefs);
+}
+let sdk, connecting=false, visit=new Visit(), job, speaker, tested=false;
+let status='Waiting for Scrypted', audio='', frame, latest=0, cats=[], lastVisit=0;
+let retryAt=0, failures=0, previewUntil=0;
+const sequence=new AlertSequence();
+let pendingCat=false;
+let lastClear=0;
+let trial=null, handResult=null;
+const handLossMs=500, handResetMs=800;
+function beginHand(repeat,persistent=false) {
+  audio='';
+  handResult={visible:0,sightings:0};
+  trial={visit:new Visit(),first:0,result:handResult,repeat,sequence:new AlertSequence()};
+  if (persistent) return;
+  const duration=repeat?900000:120000;
+  trial.until=Date.now()+duration;
+  trial.timeout=setTimeout(()=>finishHand('Timed out'),duration);
+  previewUntil=Math.max(previewUntil,trial.until+5000);
+}
+if (cfg.handDebug) {
+  beginHand(true,true);
+  trial.release=new HandRelease();
+}
+function finishHand(reason,allowRepeat=false,departure=null) {
+  if (!trial) return;
+  if (reason==='Timed out') log('system','Hand test expired');
+  if (!trial.release && trial.visit.occupied && trial.sequence.next)
+    log('hand','Barks cancelled',reason);
+  trial.sequence.cancel();
+  // An ordinary withdrawal cancels later barks. Let a confirmed, already
+  // queued hand-test hiss finish. Stops, cat priority and outages still abort.
+  const finishHiss=departure && speaker?.level==='hiss' && handResult.hissScheduledMs!=null;
+  if (speaker?.hand===trial && !finishHiss) speaker.abort();
+  handResult.reason=reason;
+  if (cfg.handDebug || (allowRepeat && trial.repeat)) {
+    trial.release=departure??new HandRelease(allowRepeat?handResetMs:2000);
+    trial.departure=null;
+    status='Lift your hand out of the outline';
+  } else {
+    clearTimeout(trial.timeout);
+    trial=null;
+    status='Hand test complete';
+  }
+  cats=cats.filter(box=>!box.hand);
+}
+function handFrame(test,hands,t,jpeg) {
+  const seen=hands.some(box=>box.inside);
+  if (test.release) {
+    if (speaker && seen && test.release.ready) {
+      status='Waiting for the speaker';
+      return;
+    }
+    if (!test.release.update(seen,t) || speaker) {
+      const ready=test.release.ready && !speaker;
+      if (ready && !test.release.announced) {
+        log('hand','Hand trigger ready','Place your hand inside the outline');
+        test.release.announced=true;
+      }
+      status=ready?'Ready for another hand test':speaker?'Waiting for the speaker':
+        seen?'Lift your hand out of the outline':'Resetting hand trigger…';
+      return;
+    }
+    test.release=null;
+    test.visit=new Visit();
+    test.result=handResult={visible:0,sightings:0};
+  }
+  if (seen) handResult.sightings++;
+  if (hands.length) handResult.visible++;
+  if (test.visit.occupied) {
+    if (t-test.visit.last>900 || t<test.visit.last) return finishHand('Video gap');
+    if (!seen) {
+      // Hand pose estimates can drop out or cross the outline for a few
+      // frames. Hold the sequence without advancing it on a missing frame.
+      test.departure??=new HandRelease(handResetMs);
+      test.departure.update(false,t);
+      if (t-test.departure.since>=handLossMs)
+        return finishHand('Hand left the area',true,test.departure);
+      status='Checking hand position…';
+      return;
+    }
+    test.departure=null;
+  }
+  if (!test.visit.occupied && (!test.visit.hits||t-test.visit.last>900)) test.first=t;
+  const entered=test.visit.update(seen,t);
+  const clip=test.sequence.cue(entered,seen,t,7,'animals');
+  status=test.visit.occupied?'Hand detected':seen?'Confirming hand…':hands.length?'Bring your wrist into the outline':cfg.armed?'Watching for cats and hands':'Waiting for hand';
+  if (!clip || speaker) return;
+  const elapsed=()=>Math.round(performance.now()-test.first);
+  handResult[clip+'CommandMs']=elapsed();
+  const trigger=entered && log('hand','Hand trigger confirmed','Two frames · '+handResult.hissCommandMs+' ms',{event:'trigger'});
+  cue(false,clip,when=>{test.result[clip+'ScheduledMs']=Math.round(when-test.first);},test);
+  if (trigger) activity.capture(trigger,jpeg,hands,latest);
+}
+const monitoring = () => cfg.armed || Date.now() < previewUntil;
+const live = () => !!frame && Date.now()-latest < 2500;
+function cameras() {
+  if (!sdk) return [];
+  const sm=sdk.systemManager;
+  return Object.keys(sm.getSystemState()).map(id=>sm.getDeviceById(id))
+    .filter(d=>d?.pluginId==='@scrypted/arlo' && d.interfaces.includes('VideoCamera'))
+    .map(d=>({id:d.id,name:d.name,model:d.info?.model ?? '',speaker:d.interfaces.includes('Intercom'),
+      battery:d.batteryLevel, online:d.online}));
+}
+function stopStream() {
+  finishHand(cfg.handDebug?'Video interrupted':'Preview stopped');
+  pendingCat=false;
+  sequence.cancel();
+  speaker?.abort();
+  job?.close?.();
+  job=null;
+  frame=null;
+  cats=[];
+  latest=0;
+  observations.reset();
+  videoStalled=false;
+}
+function lost(current) {
+  if (job!==current) return;
+  stopStream();
+  retryAt=Date.now()+Math.min(60000,3000*2**Math.min(failures++,5));
+  log('system','Stream interrupted','Retrying in '+Math.round((retryAt-Date.now())/1000)+' s');
+  status='Stream interrupted. Retrying automatically.';
+}
+async function connect() {
+  if (connecting) return;
+  connecting=true;
+  const timeout=setTimeout(()=>process.exit(1),45000);
+  try {
+    const client=await connectScryptedClient({username:'petguard', password:readFileSync('../local-login','utf8'),
+      baseUrl:'http://127.0.0.1:11080/',pluginId:'@scrypted/core',direct:false,local:false});
+    client.onClose=()=>{
+      if (sdk!==client) return;
+      sdk=null;
+      speaker?.abort();
+      stopStream();
+      log('system','Scrypted disconnected','Waiting to reconnect');
+      status='Waiting for Scrypted';
+    };
+    sdk=client;
+    log('system','Scrypted connected','Local camera bridge available');
+  } catch {
+    status='Waiting for Scrypted';
+  } finally {
+    clearTimeout(timeout);
+    connecting=false;
+  }
+}
+function cue(isTest,level=cfg.level,scheduled,test) {
+  const ctrl = new AbortController();
+  ctrl.hand=test;
+  ctrl.level=level;
+  speaker = ctrl;
+  const label=typeof level==='string'?level:'level '+level;
+  audio = 'Sending '+label+'…';
+  const timer = setTimeout(()=>ctrl.abort(),12000);
+  const target=sdk.systemManager.getDeviceById(cfg.camera);
+  const source=isTest?'control':test?'hand':'cat';
+  const name=level==='bark'?'Three barks':level==='hiss'?'Hiss':'Chirp at level '+level;
+  const cause=isTest?'Speaker check':test?'Hand trigger':'Cat trigger';
+  const first=test?.first??catFirst;
+  const queued=when=>{
+    scheduled?.(when);
+    const delayMs=!isTest&&Number.isFinite(first)?Math.max(0,Math.round(when-first)):undefined;
+    log('sound',name+' queued',cause+(delayMs==null?'':' · '+delayMs+' ms from first frame'),
+      {source,event:level==='hiss'?'hiss':'queued',delayMs});
+  };
+  const playback=job?.close?.play ? job.close.play(level,ctrl.signal,queued) : play(sdk,target,level,ctrl.signal);
+  playback.then(()=>{
+    ctrl.signal.throwIfAborted();
+    if (isTest || test) {
+      if (typeof level==='string') testedClips.add(level);
+      tested=cfg.profile==='animals'?testedClips.size===2:true;
+    }
+    audio='Sent '+label+'.';
+    log('sound',name+' sent',cause,{source,event:'sent'});
+    if (test && level==='bark' && trial===test) finishHand('Both sounds sent',true);
+  }).catch(()=>{
+    (test?.sequence??sequence).cancel();
+    audio=ctrl.signal.aborted?'Cue stopped.':'Playback failed. Check Arlo in Scrypted.';
+    log('sound',name+(ctrl.signal.aborted?' stopped':' failed'),cause,{source,event:'stopped'});
+    if (test && trial===test && !test.release) finishHand('Playback stopped');
+  }).finally(()=>{
+    clearTimeout(timer);
+    speaker=null;
+  });
+}
+async function tick() {
+  if (!sdk) return connect();
+  const camera=cameras().find(d=>d.id===cfg.camera);
+  if (!monitoring() || !camera) {
+    if (job) {
+      log('system',!camera?'Camera unavailable':'Preview ended');
+      stopStream();
+    }
+    status=!camera?(cameras().length?'Select an Arlo camera':'No cameras connected'):'Monitoring off';
+    return;
+  }
+  if (job) {
+    if (!job.close && Date.now()-job.start>45000) lost(job);
+    else if (frame && !live()) {
+      if (!videoStalled) log('system','Video stalled','Waiting for fresh frames');
+      videoStalled=true;
+      status='Waiting for fresh video';
+    }
+    return;
+  }
+  if (Date.now()<retryAt) return;
+  const current=job={start:Date.now()};
+  status='Opening Arlo stream…';
+  try {
+    const device=sdk.systemManager.getDeviceById(camera.id);
+    const useCall=/^VMC4060/i.test(camera.model) && device.interfaces.includes('RTCSignalingChannel');
+    if (cfg.armed && cfg.profile==='animals' && !useCall) throw Error('Waiting for integrated talk');
+    const args=useCall ? null : await videoArgs(sdk,device);
+    if (job!==current) return;
+    current.close=stream(args,(jpeg,results,t,frameTrial)=>{
+      if (job!==current || !monitoring() || frameTrial!==trial) return;
+      if (!frame || videoStalled) log('system',videoStalled?'Video resumed':'Live video connected',
+        cfg.armed?cfg.handDebug?'Watching for cats and hands':'Watching for cats':'Preview');
+      videoStalled=false;
+      frame=jpeg;
+      latest=Date.now();
+      failures=0;
+      cats=results.map(cat=>({...cat,inside:onBench(cat,cfg.zone)}));
+      observations.frame(cats,latest,log);
+      const hands=cats.filter(box=>box.hand);
+      if (trial && !cfg.armed) return handFrame(trial,hands,t,jpeg);
+      const seen=cats.some(cat=>!cat.hand && cat.inside);
+      if (seen && (!visit.hits || t-visit.last>900)) catFirst=t;
+      if (sequence.next && (!seen || t-visit.last>900))
+        log('cat',cfg.profile==='animals'?'Barks cancelled':'Follow-up cancelled',seen?'Video gap':'Cat no longer detected in the zone');
+      if (t-visit.last>900 || !seen) pendingCat=false;
+      const previous=visit.occupied;
+      const entered=visit.update(seen,t);
+      // The cat owns this visit, even if a hand moves in or out of the picture.
+      if (trial && (seen || visit.occupied) && (!trial.release || speaker?.hand===trial))
+        finishHand('Cat in the area');
+      status=seen?'Cat on bench':cats.some(box=>!box.hand)?'Cat in view':'Watching';
+      if (previous && !visit.occupied) {
+        lastClear=latest;
+        log('cat','Worktop clear','No cat in the zone for 5 seconds');
+      }
+      if (!previous && visit.occupied) {
+        lastVisit=latest;
+        catVisit=log('cat','Cat visit confirmed',!cfg.armed?'Preview only':!entered?'Alert cooldown active':
+          'Two frames · '+Math.max(0,Math.round(performance.now()-catFirst))+' ms',{event:'visit'});
+      }
+      if (!seen && visit.occupied) status='Checking if the worktop is clear…';
+      if (cfg.armed) {
+        // If a hand sound is still closing, use the next fresh positive cat frame.
+        pendingCat=entered||pendingCat;
+        const start=pendingCat && !speaker;
+        if (start) pendingCat=false;
+        const level=sequence.cue(start,seen,t,cfg.level,cfg.profile);
+        if (!seen && !speaker?.hand) speaker?.abort();
+        if (level && !speaker && camera.speaker) {
+          cue(false,level);
+          if (start) activity.capture(catVisit,jpeg,cats,latest);
+        }
+        else if (level) {
+          log('sound','Cat alert skipped',speaker?'Speaker in use':'Speaker unavailable',{source:'cat'});
+          sequence.cancel();
+        }
+        if (trial && !seen && !visit.occupied) handFrame(trial,hands,t,jpeg);
+      }
+    },()=>lost(current),useCall ? device : null,()=>trial);
+  } catch { lost(current); }
+}
+setInterval(()=>tick().catch(()=>{status='Scrypted connection error';}),1000);
+
+function check(p, message) { if (!p) throw Error(message); }
+function change({action,id,zone,level,profile,clip,repeat}) {
+  if (action==='stop') {
+    cfg.armed=false;
+    cfg.handDebug=false;
+    previewUntil=0;
+    speaker?.abort();
+    stopStream();
+    status='Monitoring off';
+    save();
+    return;
+  }
+  if (action==='cancelHand') {
+    if (cfg.handDebug) {
+      cfg.handDebug=false;
+      save();
+    }
+    return finishHand('Cancelled');
+  }
+  if (action==='debugHand') {
+    check(cfg.armed && cfg.profile==='animals' && validZone(cfg.zone) && live() && job?.close?.play,
+      'Arm the live camera with animal sounds first.');
+    if (!cfg.handDebug) {
+      cfg.handDebug=true;
+      beginHand(true,true);
+      save();
+    }
+    return;
+  }
+  check(!cfg.armed,'Stop monitoring before making changes.');
+  check(!trial,'End the hand test first.');
+  check(!speaker,'Wait for playback to finish.');
+  if (action==='preview') {
+    check(cameras().some(d=>d.id===id),'Choose an Arlo camera.');
+    if (id!==cfg.camera) {
+      stopStream();
+      cfg.camera=id;
+      cfg.zone=[];
+      cfg.level=1;
+      cfg.profile='chirp';
+      testedClips.clear();
+      tested=false;
+      audio='';
+      lastVisit=lastClear=0;
+      visit=new Visit();
+    }
+    previewUntil=Date.now()+15*60*1000;
+    retryAt=failures=0;
+    save();
+    return;
+  }
+  check(live() && monitoring(),'Start a live preview first.');
+  if (action==='hand') {
+    check(job?.close?.play && cfg.profile==='animals' && validZone(cfg.zone),'Use the animal profile with a saved outline.');
+    check(!cats.length,'Keep pets clear for this test.');
+    sequence.cancel();
+    beginHand(repeat===true);
+    return;
+  }
+  if (action==='zone') {
+    check(validZone(zone),'Choose four bench corners in order around the edge.');
+    cfg.zone=zone;
+    visit=new Visit();
+    lastVisit=lastClear=0;
+    save();
+    return;
+  }
+  check(cameras().some(d=>d.id===cfg.camera && d.speaker),'Intercom unavailable for this camera.');
+  if (action==='profile') {
+    check(profile==='chirp'||(profile==='animals'&&job?.close?.play),'Animal sounds require Pro 5 talk mode.');
+    if (cfg.profile!==profile) {
+      cfg.profile=profile;
+      tested=false;
+      testedClips.clear();
+      audio='';
+      save();
+    }
+    return;
+  }
+  if (cfg.profile==='animals') {
+    check(job?.close?.play && profile==='animals','Select animal sounds on a camera with integrated talk.');
+    if (action==='test') {
+      check(clip==='hiss'||clip==='bark','Select a hiss or bark.');
+      testedClips.delete(clip);
+      tested=false;
+      cue(true,clip);
+      return;
+    }
+  }
+  if (action==='test') {
+    check(Number.isInteger(level) && level>=1 && level<=7,'Choose a level from 1 to 7.');
+    cfg.level=level;
+    tested=false;
+    save();
+    cue(true);
+    return;
+  }
+  check(action==='arm' && tested && validZone(cfg.zone) && (cfg.profile==='animals'||cfg.level===level),
+        'Save the bench and test this level first.');
+  cfg.armed=true;
+  save();
+}
+
+function recordControl(data) {
+  const title={
+    stop:'Monitoring stopped',preview:'Preview requested',zone:'Worktop outline saved',
+    arm:'Cat alerts armed',debugHand:'Hand debugging enabled',cancelHand:'Hand detection turned off',
+    profile:'Sound profile changed',hand:data.repeat?'Repeated hand test started':'Hand test started',
+    test:'Speaker test requested'
+  }[data.action];
+  if (title) log('control',title,
+    data.action==='profile'||data.action==='arm'?(cfg.profile==='animals'?'Hiss and three barks':'Chirps'):
+    data.action==='test'?(data.clip==='hiss'?'Hiss':data.clip==='bark'?'Three barks':'Level '+cfg.level):
+    data.action==='cancelHand'&&cfg.armed?'Cat alerts remain armed':'');
+}
+const assets={'/':['web/index.html','text/html; charset=utf-8'],'/app.js':['web/app.js','text/javascript'],
+  '/dashboard.js':['web/dashboard.js','text/javascript'],
+  '/photos.js':['web/photos.js','text/javascript'],
+  '/style.css':['web/style.css','text/css']};
+createServer(async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Referrer-Policy','no-referrer');
+  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; img-src 'self' blob:; base-uri 'none'");
+  res.setHeader('X-Content-Type-Options','nosniff');
+  const end=(code,body='',type='text/plain')=>{res.writeHead(code,{'Content-Type':type});res.end(body);};
+  if (req.headers.host!=='127.0.0.1:'+port || (req.headers.origin && req.headers.origin!==origin)) return end(403);
+  const path=req.url;
+  if (req.method==='GET' && Object.hasOwn(assets,path)) {
+    const [file,type]=assets[path];
+    return end(200,readFileSync(file),type);
+  }
+  if (req.headers.authorization!=='Bearer '+key) return end(403);
+  try {
+    if (req.method==='GET' && (path==='/photos' || path.startsWith('/photos?'))) {
+      const limit=Number(new URL(path,origin).searchParams.get('limit')??50);
+      check(Number.isSafeInteger(limit) && limit>0,'Invalid photo count.');
+      return end(200,JSON.stringify(activity.gallery(cfg.camera,limit)),'application/json');
+    }
+    if (req.method==='GET' && path.startsWith('/photo/')) {
+      const camera=cfg.camera;
+      const photo=await activity.photo(camera,path.slice(7));
+      return photo && camera===cfg.camera?end(200,photo,'image/jpeg'):end(404);
+    }
+    if (req.method==='GET' && path==='/activity')
+      return end(200,JSON.stringify({rows:activity.list(cfg.camera),version:activity.version,camera:cfg.camera}),'application/json');
+    if (req.method==='GET' && path==='/state')
+      return end(200,JSON.stringify({...cfg,cameras:cameras(),connected:!!sdk,status,live:live(),latest,
+        activityVersion:activity.version,photoVersion:activity.photoVersion,photoError:!!activity.photoError,
+        storageError:activity.storageError,fps:live()?observations.rate(Date.now()):null,
+        cats:live()?cats:[],lastVisit,lastClear,nextLevel:sequence.next?.level??trial?.sequence.next?.level,canPlayClips:!!job?.close?.play,
+        hand:!!trial,repeatUntil:trial?.until&&trial.repeat?trial.until:null,handResult,preview:monitoring(),tested,testedClips:[...testedClips],busy:!!speaker,audio}), 'application/json');
+    if (req.method==='GET' && path==='/frame') return live()?end(200,frame,'image/jpeg'):end(204);
+    if (req.method==='POST' && path==='/change' && req.headers.origin===origin) {
+      let body='';
+      for await (const chunk of req) {
+        body+=chunk;
+        if (body.length>2048) return end(413);
+      }
+      const data=JSON.parse(body);
+      if (data.action==='deletePhoto') {
+        check(data.id===cfg.camera,'Select the current camera.');
+        check(await activity.deletePhoto(cfg.camera,data.file),'Photo unavailable.');
+        return end(204);
+      }
+      if (data.action==='clearActivity') {
+        check(data.id===cfg.camera,'Select the current camera.');
+        await activity.clear(cfg.camera);
+        check(!activity.storageError,'The log was cleared in memory only. Check disk access.');
+        return end(204);
+      }
+      change(data);
+      recordControl(data);
+      return end(204);
+    }
+    end(404);
+  } catch(e) { end(400,e.message); }
+}).listen(port,'127.0.0.1');

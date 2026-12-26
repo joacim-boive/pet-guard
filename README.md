@@ -1,0 +1,133 @@
+<p align="center">
+  <img src="docs/images/pet-guard.svg" width="82" height="82" alt="">
+</p>
+<h1 align="center">Pet Guard for Mac</h1>
+<p align="center">
+  <strong>Know who jumped on the kitchen counter, when it happened, and whether they stayed.</strong>
+</p>
+<p align="center">
+  <a href="#quick-start">Quick start</a> &nbsp;·&nbsp;
+  <a href="#try-it-with-your-hand">Hand test</a> &nbsp;·&nbsp;
+  <a href="#see-who-visited">Alert photos</a> &nbsp;·&nbsp;
+  <a href="docs/guide.md">Field guide</a> &nbsp;·&nbsp;
+  <a href="LICENSE">MIT license</a>
+</p>
+
+![Pet Guard showing a ginger cat on a kitchen island, the four-point detection zone, a visit photo and a timestamped sequence of speaker events](docs/images/dashboard.jpg)
+
+Pet Guard watches a part of your kitchen through an **Arlo Pro 5**. Draw the worktop once. When Apple Vision sees a cat inside that outline twice in a row, your Mac saves the triggering frame and asks the camera to play a sound.
+
+With the animal sounds selected, the camera **hisses once**. If the cat is still there four seconds later, it **barks three times**. If the cat leaves, the barks are cancelled. You can also choose a short chirp.
+
+> The screenshots show the real dashboard running against a generated kitchen scene and a simulated speaker. The times are examples. No household footage is included.
+
+## What you need
+
+| Component | Setup |
+| --- | --- |
+| Camera | Arlo Pro 5 on continuous power, with its speaker enabled. The tested model is VMC4060B. |
+| Mac | Apple silicon, signed in, awake and online while monitoring. The browser tab can close. |
+| Software | Google Chrome, Xcode Command Line Tools, Homebrew, FFmpeg, Python 3 and Node.js 22 or later with npm. |
+| Account | Arlo credentials and access to your verification code. The installer sets up a dedicated local [Scrypted](https://github.com/koush/scrypted) service and its [Arlo plugin](https://github.com/scryptedapp/arlo). |
+
+The Pro 5 uses one WebRTC call for video and speaker playback. Other cameras, including the Pro 2, have an **unverified** RTSP and intercom fallback. Check the speaker on your own hardware before arming. No Home Assistant or Scrypted NVR setup is required.
+
+## Quick start
+
+### 1. Install on the Mac
+
+Open Terminal. If you need the Apple developer tools, run `xcode-select --install` and finish the installer first. With [Homebrew](https://brew.sh/) installed, run the commands for any missing prerequisites.
+
+```sh
+brew install node python ffmpeg
+brew install --cask google-chrome
+```
+
+Clone the project and run the installer as your regular macOS user.
+
+```sh
+git clone https://github.com/joacim-boive/pet-guard.git
+cd pet-guard
+./scripts/install.sh
+```
+
+The installer uses `/opt/homebrew/bin/ffmpeg` and ports `9716`, `10081`, `10443` and `11080`. It installs two per-user services that start at login. If another Scrypted server already uses these ports, read the [setup notes](docs/guide.md#installation) before continuing.
+
+### 2. Connect Arlo
+
+```sh
+open "$HOME/Applications/Pet Guard/Connect Arlo.command"
+```
+
+1. Press **Return** to copy the generated local password and open Scrypted.
+2. Sign in as **`petguard`** and paste the password. Copy something else afterwards to replace it on the clipboard.
+3. Open **Arlo Camera Plugin**. Enter your Arlo credentials there, choose manual verification and supply the email or SMS code. Wait for your camera to appear.
+4. Close any other live viewer for this camera and launch the dashboard.
+
+```sh
+open "$HOME/Applications/Pet Guard/Open Pet Guard.command"
+```
+
+### 3. Mark the worktop
+
+Select your camera and choose **Preview camera**. In the silent preview, click **Draw outline**, then select four corners in order around the surface. Keep chairs, the floor and nearby counters outside. Choose **Save outline**.
+
+The dot at the bottom of a detection box is the point Pet Guard checks. A green box means that point is inside the zone and the detection meets the confidence threshold.
+
+<details>
+<summary><strong>See the four-corner editor</strong></summary>
+
+![Silent preview with four orange handles tracing the selected part of the worktop and the Save outline control](docs/images/outline.jpg)
+
+</details>
+
+### 4. Check the speaker, then arm
+
+![The camera selector, saved bench outline and speaker check with both sounds tested](docs/images/setup.jpg)
+
+Keep pets away from the speaker for the test. Start with a low chirp and check the volume in Arlo Secure. For **Cat hiss → 3 barks**, test both sounds. For **Chirps**, test the maximum level you intend to use.
+
+Once you hear the expected sound from the correct camera, select **Arm Pet Guard**. Look for **Armed** and a moving clock in the camera view. Use **Stop monitoring** to stop capture and disable automatic alerts, including after the next login.
+
+> [!IMPORTANT]
+> Keep the landing area clear. Avoid startling an animal near a hot hob, sharp objects or an unsafe drop. Stop if your pet shows distress. Pet Guard never uses the camera siren.
+
+## Try it with your hand
+
+You can check the entire path from detection to sound without putting a cat on the counter. In the Pro 5 animal-sound profile, choose **Test with hand** during preview or **Enable hand debugging** while armed.
+
+| Try this | What you should see or hear |
+| --- | --- |
+| Rest the heel of an open hand inside the outline, palm facing the camera. | A hand box, a confirmed trigger, a timestamped photo and a hiss. |
+| Withdraw after the hiss. | The pending barks are cancelled. |
+| In repeat mode, lift your hand until **Hand trigger ready** appears, then place it back for 6–8 seconds. | A new photo and hiss, followed by three barks if your hand remains visible. |
+
+**End hand debugging** stops hand-triggered alerts and keeps cat alerts running. Live hand debugging stays enabled across reconnects and logins until you switch it off.
+
+## See who visited
+
+![A saved alert photo with a detection outline around the cat, a local timestamp, and controls to hide the outline, delete or save the photo](docs/images/alert.jpg)
+
+**Activity** records sightings, confirmed visits, speaker requests, cancellations, camera interruptions and dashboard actions. Filter by cats, hands, sounds, actions or system events. Pause the list while you inspect it, or export the log as JSON.
+
+**Photos** keeps one original JPEG per cat or hand alert. Open a thumbnail to see the full frame and local time. Hide the outline to inspect markings, save a copy or delete that photo. The viewer helps you identify individual cats by sight.
+
+| Data | Retention |
+| --- | --- |
+| Activity log | Rolling **48 hours**. Clearing it leaves the photos intact. |
+| Alert photos | **Until you delete them**. Follow-up barks never add a duplicate. |
+| Live video | Pet Guard processes frames in memory. Arlo's own recording settings still apply. |
+
+Video travels through Arlo Cloud. Detection runs on your Mac, and the dashboard listens on loopback. Photos may include people in view. Keep the launcher URL and the contents of `~/Library/Application Support/Pet Guard/` private.
+
+## How it works
+
+The monitor checks the newest frame available. Two consecutive detections at **60% confidence** or higher confirm a visit. Five seconds of observed absence reset the worktop. New cat alerts are at least 30 seconds apart.
+
+A missing cat detection or a gap longer than 900 ms cancels a pending escalation. The dashboard's hiss timing starts with the first matching frame received by the Mac and ends when browser audio is queued. Camera transport and physical speaker latency are outside that measurement.
+
+[Detection rules and troubleshooting](docs/guide.md#detection-and-sound) · [Updating and stopping services](docs/guide.md#maintenance) · [Tests without a camera](docs/guide.md#testing)
+
+## License
+
+[MIT](LICENSE) © 2026 Joacim Boive. Pet Guard is an independent project. Arlo, Apple and Scrypted are separate projects or products with their own terms.

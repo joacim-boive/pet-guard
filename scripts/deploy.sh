@@ -1,0 +1,26 @@
+#!/bin/zsh
+set -eu
+cd "$(dirname "$0")/.."
+dest="$HOME/Library/Application Support/Pet Guard/runtime"
+launchers="$HOME/Applications/Pet Guard"
+umask 077
+mkdir -p .build "$dest/web" "$dest/sounds" "$launchers"
+cp sounds/*.wav "$dest/sounds/"
+swiftc -O -warnings-as-errors Detector.swift -o .build/detect
+cp web/* "$dest/web/"
+cp activity.mjs guard.mjs bridge.mjs server.mjs stream.mjs camera-call.mjs scripts/bootstrap.mjs "$dest/"
+cp .build/detect "$dest/detect-new"
+mv "$dest/detect-new" "$dest/detect"
+python3 scripts/service.py monitor
+for attempt in {1..35}; do
+  if curl --silent --fail http://127.0.0.1:9716/ > /dev/null; then
+    for launcher in "Connect Arlo.command" "Open Pet Guard.command"; do
+      install -m 700 "$launcher" "$launchers/$launcher"
+    done
+    echo "Pet Guard is running. Open the launchers in $launchers."
+    exit 0
+  fi
+  sleep 1
+done
+echo "Monitor unavailable. Check $dest/../monitor.log"
+exit 1

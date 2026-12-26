@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="0 0 104 104" role="img" aria-labelledby="title">
+  <title id="title">Pet Guard</title>
+  <rect x="1" y="1" width="102" height="102" rx="27" fill="#192f27"/>
+  <g stroke="#c6f0cb" stroke-width="3" stroke-linecap="round" fill="none">
+    <path d="M17 29v-7q0-5 5-5h7m46 0h7q5 0 5 5v7m0 46v7q0 5-5 5h-7m-46 0h-7q-5 0-5-5v-7"/>
+  </g>
+  <g transform="translate(22.3 22.3) scale(1.35)">
+    <path fill="#ff7346" d="M3 8q0-5 5-2l9 6q5-1 10 0l9-6q5-3 5 2v17c0 19-38 19-38 0Z"/>
+    <path d="M13 21v5m18-5v5m-11 0h4l-2 2z" stroke="#192f27" stroke-width="3" stroke-linecap="round"/>
+  </g>
+</svg>

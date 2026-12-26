@@ -1,0 +1,113 @@
+# Pet Guard field guide
+
+[Back to the setup guide](../README.md) · [Troubleshooting](#troubleshooting) · [Maintenance](#maintenance) · [Testing](#testing)
+
+## Installation
+
+The installer targets a logged-in Apple silicon Mac. Run it from a normal Terminal window on that Mac. A laptop needs to stay awake while you want alerts.
+
+- The installer checks for FFmpeg at `/opt/homebrew/bin/ffmpeg` and checks four local ports before changing anything. It uses npm to install the pinned runtime dependencies, including a private Node binary, and Swift to compile the Vision detector.
+- Scrypted starts as `local.petguard.scrypted`. The bootstrap script creates its local `petguard` user and installs the Arlo plugin. Its management console uses port 11080. Scrypted also uses ports 10443 and 10081.
+- `local.petguard.monitor` runs the detector and serves the local dashboard on port 9716. Open it through **Open Pet Guard.command** so the browser receives its private key.
+- Both launchers are copied into `~/Applications/Pet Guard/`. The source checkout can stay in a separate folder.
+- If the port check reports a conflict, inspect it with `lsof -nP -iTCP:11080 -sTCP:LISTEN`, substituting the reported port. The installer expects its own Scrypted instance. A second Mac with free ports is an option if another installation is already in use.
+
+During dependency installation, npm may print a deprecation warning about `glob@10.5.0` in the Scrypted server's build dependencies. Check the final exit status of the installation. The confirmation message is **Pet Guard is running**.
+
+## Detection and sound
+
+| Stage | Behaviour |
+| --- | --- |
+| Video | The Pro 5 opens a combined WebRTC call through Scrypted and headless Chrome. Other cameras use the FFmpeg fallback at four frames per second. Old frames are dropped when the detector falls behind. |
+| Detection | Apple Vision checks the full image for cats. A detection counts when its bottom centre lies inside a convex four-corner outline and confidence is at least 0.60. |
+| Entry | Two consecutive qualifying frames confirm a visit. If a cat is already present while you arm the preview, it may need to leave and return. |
+| Animal sounds | A hiss plays at entry. The first qualifying frame at least four seconds later requests three barks. There is no further escalation during the visit. |
+| Chirps | Levels 1–5 give one double chirp. At 6 or 7, the sequence starts at 5 and advances at eight-second intervals while the cat remains visible. The tested level is the ceiling. |
+| Exit | A missed cat detection or gap above 900 ms cancels the follow-up. Five seconds of observed absence clear the visit. An outage alone cannot confirm that a cat left. |
+| Speaker | The Pro 5 preloads the sounds and uses the existing call for playback. No microphone input or siren is requested. The activity log records software playback status. Listen to the physical speaker during setup. |
+
+### Hand tests
+
+**Test with hand** allows a single attempt within two minutes. **Repeat for 15 minutes** allows multiple attempts during preview. A preview stream interruption ends these tests.
+
+With animal sounds armed, **Enable hand debugging** checks for hands and cats in the same frames. It stays on after reconnects and restarts. Cat visits take priority. Ordinary kitchen activity can trigger sounds and save photos while hand debugging is active.
+
+The first two in-zone hand detections start the hiss. Short tracking losses pause the decision to bark. After 500 ms of observed absence the barks are cancelled, while an already queued hiss can finish. A fresh placement can trigger after 800 ms of clear video and speaker release. After a reconnect, allow two seconds clear. Wait for **Hand trigger ready**.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| The browser asks for a launcher | Run **Open Pet Guard.command** again. A plain bookmark to the dashboard may lack its access key. |
+| No cameras appear | Open **Connect Arlo.command**. Check the Arlo plugin login and two-factor code. The local Scrypted account and your Arlo login are different. |
+| Video is interrupted | Close other Arlo live viewers and let any camera recording finish. Check continuous power, network and Mac sleep. The monitor retries automatically. |
+| The camera is silent | Check the camera speaker and volume in Arlo Secure. Close its live view. Return to Pet Guard and test each sound. A sent command alone cannot confirm the sound was audible. |
+| The first hand test worked, the second did not | Select a repeat mode. Lift your hand completely out of the outline and wait for the ready entry before replacing it. |
+| A cat is visible but no alert plays | Check the dot under its box, confidence, armed status, clear time and cooldown. A chair or counter edge can obscure the cat. Redraw the outline after moving the camera. |
+| The barks never play | Check Activity for a cancellation. A missed cat detection or video gap can cancel the second cue. |
+| Photos are missing | Look in **Photos** even after the log expires. Confirm a sound was triggered, then check free disk space. Silent preview detections and manual speaker checks do not save images. |
+
+## Storage and privacy
+
+Everything below is relative to `~/Library/Application Support/Pet Guard/`. Do not upload this directory or include its contents in issues.
+
+| Path | Contents |
+| --- | --- |
+| `activity.json` | Rolling 48-hour event history. JSON downloads include times and omit image data. |
+| `alert-photos/` | JPEGs and associated detection coordinates, camera identifier, trigger type and local event timestamps. These files accumulate until you explicitly delete photos. |
+| `settings.json` | Camera selection, worktop outline, sound settings, armed state and hand debugging preference. |
+| `ui-key`, `local-login`, `volume/` | Dashboard access key, local Scrypted credentials and plugin state. |
+| `runtime/` | Installed code, detector and dependencies. |
+
+**Clear activity log** affects the selected camera's timeline. **Delete photo** removes one saved image and its metadata after confirmation. A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
+
+## Maintenance
+
+For changes to the monitor, detector or web interface, run these from your checkout. Deployment restarts the monitor and briefly reconnects the stream. It keeps existing settings, activity and photos.
+
+```sh
+git pull --ff-only
+./scripts/deploy.sh
+```
+
+Deployment copies app files and recompiles the detector. It does not update installed Node dependencies or the Scrypted plugin. Check dependency changes before upgrading between revisions.
+
+To inspect the services locally, use the following commands. Avoid sharing raw service output, camera URLs or logs publicly.
+
+```sh
+launchctl print "gui/$(id -u)/local.petguard.monitor"
+launchctl print "gui/$(id -u)/local.petguard.scrypted"
+```
+
+To disable both login services, select **Stop monitoring** first. These commands leave local data and photos on disk.
+
+```sh
+for service in monitor scrypted; do
+  launchctl disable "gui/$(id -u)/local.petguard.$service"
+  launchctl bootout "gui/$(id -u)/local.petguard.$service"
+done
+```
+
+To re-enable them from the same user account, run the following and then open the dashboard.
+
+```sh
+for service in scrypted monitor; do
+  launchctl enable "gui/$(id -u)/local.petguard.$service"
+  launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/local.petguard.$service.plist"
+done
+```
+
+## Testing
+
+Run these from the project root. Node.js 22 or later runs the automated checks. The browser replay additionally needs the macOS prerequisites in the [quick start](../README.md#quick-start).
+
+```sh
+npm test
+npm run replay
+```
+
+The tests use isolated settings, mock cameras and a simulated speaker. The replay compiles Swift, installs Playwright Core under `.build/` and downloads [Cat August 2010-4 by Alvesgaspar](https://commons.wikimedia.org/wiki/File:Cat_August_2010-4.jpg) and [YellowLabradorLooking new](https://commons.wikimedia.org/wiki/File:YellowLabradorLooking_new.jpg) from Wikimedia Commons. It exercises the dashboard, detector, reconnection, speaker requests and photo lifecycle. It cannot verify physical speaker volume or Arlo network latency.
+
+### Media credits
+
+The example kitchen and tabby in the documentation were generated for this project. The screenshots use the actual dashboard, Apple Vision detections from that example image and simulated camera and playback services. The two animal sound effects were generated with Sound, trimmed and level-matched for camera playback. The bark cue uses three variations of one bark.

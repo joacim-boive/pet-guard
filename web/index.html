@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pet Guard · Kitchen bench</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+<header>
+  <div class="brand"><svg width="37" height="37" viewBox="0 0 44 44" aria-hidden="true"><path fill="#f35f36" d="M3 8q0-5 5-2l9 6q5-1 10 0l9-6q5-3 5 2v17c0 19-38 19-38 0Z"/><path d="M13 21v5m18-5v5m-11 0h4l-2 2z" stroke="#1b2f29" stroke-width="3" stroke-linecap="round"/></svg>Pet Guard</div>
+  <span id="mode">Offline</span>
+</header>
+<main>
+  <div id="locked" hidden>Open <b>Open Pet Guard.command</b> on this Mac to access the controls.</div>
+  <div id="panel" hidden>
+    <div class="heading">
+      <h1>Kitchen bench</h1>
+      <div class="row">
+        <button id="options" aria-controls="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h11m4 0h3"/><circle cx="11" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></svg>Settings</button>
+        <button id="stop" hidden><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>Stop monitoring</button>
+      </div>
+    </div>
+    <div class="dashboard">
+      <section class="monitor" aria-label="Camera and detection">
+        <div id="screen">
+          <div id="blank">
+            <svg width="116" height="87" viewBox="0 0 180 122" fill="none" stroke="#9eafa3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 32V9h23m118 0h23v23M8 89v23h23m118 0h23V89M26 88h128M43 89v13m94-13v13" opacity=".55"/>
+              <path d="M70 87q-3-7 6-8l5-25q-10-6-10-15V21l12 9q8-2 14 0l12-9v18q0 10-10 15l5 25q9 1 6 8ZM90 73v14m-8-48v3m16-3v3m-10 4h4"/>
+              <path d="M110 84c28-1 36-26 19-29-12-3-14 12-6 13" stroke="#fc865d" stroke-width="5"/>
+            </svg>
+            <strong id="message">Waiting for Scrypted</strong><span id="hint"></span>
+          </div>
+          <canvas id="view" hidden aria-label="Live feed. Click four corners of the bench in order when editing the outline."></canvas>
+          <div id="hud" hidden>
+            <div class="camera-name"><i></i>LIVE<span id="cameraName"></span></div>
+            <div class="telemetry"><span id="battery"></span><span id="clock"></span></div>
+          </div>
+        </div>
+        <div class="caption">
+          <div><strong id="status">No stream</strong><span id="last">No visits yet</span></div>
+          <div class="row" id="trial" hidden><button id="hand">Test with hand</button><button id="repeat">Repeat for 15 minutes</button></div>
+        </div>
+        <div class="facts">
+          <div><span>Cat visits</span><strong id="catCount">0</strong></div>
+          <div><span>Hand triggers</span><strong id="handCount">0</strong></div>
+          <div><span>Last hiss queued</span><strong id="delay">—</strong></div>
+          <div><span>Analysis rate</span><strong id="fps">—</strong></div>
+        </div>
+        <p id="measurement">Counts reflect the retained log. Hiss timing starts at the first matching frame on this Mac and excludes camera and speaker delay.</p>
+      </section>
+      <section class="activity" aria-labelledby="activityTitle">
+        <div class="feedTop">
+          <div class="line"><div class="row"><h2 id="activityTitle">Activity</h2>
+            <button id="photos" data-kind="photos" aria-pressed="false" title="Show cat and hand alert photos"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>Photos</button>
+          </div>
+            <div class="row">
+              <button id="freeze" class="icon" aria-label="Pause activity list" title="Pause activity list"><svg viewBox="0 0 24 24"><path d="M8 5v14m8-14v14"/></svg></button>
+              <button id="export" class="icon" aria-label="Download activity log" title="Download activity log"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></button>
+              <button id="clear" class="icon" aria-label="Clear activity log" title="Clear activity log"><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m4 0-1 15H6L5 6m5 4v7m4-7v7"/></svg></button>
+            </div>
+          </div>
+          <div id="filters" aria-label="Filter activity" role="group">
+            <button data-kind="all" aria-pressed="true">All</button><button data-kind="cat">Cats</button><button data-kind="hand">Hands</button><button data-kind="sound">Sounds</button><button data-kind="control">Actions</button><button data-kind="system">System</button>
+          </div>
+          <button id="resume" hidden>List paused · Resume</button>
+        </div>
+        <div id="events" tabindex="0" aria-label="Recent activity, newest first">
+          <ol id="entries"></ol>
+          <p id="empty">Waiting for activity…</p>
+          <button id="more" hidden>Show older events</button>
+        </div>
+        <div class="retention" id="retention">Activity · 48 hours on this Mac</div>
+      </section>
+    </div>
+    <section id="settings" hidden aria-label="Settings">
+      <div class="setup-group">
+        <h2>Camera</h2>
+        <div id="setup">
+          <p>Run <b>Connect Arlo.command</b> on this Mac and sign in to Scrypted.</p>
+          <a href="http://127.0.0.1:11080/endpoint/@scrypted/core/public/" target="_blank" rel="noopener">Open Scrypted ↗</a>
+        </div>
+        <div id="controls" hidden>
+          <select id="camera" aria-label="Arlo camera"></select>
+          <button id="preview">Preview camera</button>
+          <p id="cameraHint"></p>
+        </div>
+      </div>
+      <div class="setup-group">
+        <div class="line"><h2>Bench outline</h2><button class="link" id="edit">Draw outline</button></div>
+        <p id="zoneHint">Mark the four corners of the worktop in the live view.</p>
+        <div class="row" id="editing" hidden><button id="undo">Undo</button><button id="cancel">Cancel</button><button class="dark" id="save">Save outline</button></div>
+        <p id="timing" role="status"></p>
+      </div>
+      <div class="setup-group">
+        <h2>Speaker check</h2>
+        <select id="profile" aria-label="Alert type">
+          <option value="chirp">Chirps</option>
+          <option value="animals">Cat hiss → 3 barks</option>
+        </select>
+        <div id="tones">
+          <label for="level">Maximum level <b id="value">1 / 7</b></label>
+          <input id="level" type="range" min="1" max="7" value="1">
+          <button id="test">Test camera speaker</button>
+        </div>
+        <div class="row" id="animals" hidden><button id="hiss">Test hiss</button><button id="bark">Test barks</button></div>
+        <p id="response"></p>
+        <p id="audio"></p>
+        <button class="dark" id="arm">Arm Pet Guard</button>
+        <p id="help"></p>
+      </div>
+    </section>
+  </div>
+  <div role="alert" id="error" hidden></div>
+  <footer>Apple Vision on this Mac · Video travels through Arlo Cloud · Alert photos stay on this Mac until you delete them</footer>
+</main>
+<dialog id="photoViewer" aria-labelledby="photoTitle" aria-describedby="photoTime">
+  <div class="photoHead line">
+    <div><h2 id="photoTitle">Alert photo</h2><p id="photoTime"></p></div>
+    <button id="closePhoto" class="icon" aria-label="Close photo"><svg viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></svg></button>
+  </div>
+  <div id="photoStage" hidden>
+    <img id="photoOriginal" alt="Worktop at the moment of the alert">
+    <svg id="photoBoxes" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
+  </div>
+  <p id="photoMessage" role="status">Loading photo…</p>
+  <div id="photoTools" class="line" hidden>
+    <button id="photoOutline" aria-pressed="true">Hide outline</button>
+    <button id="deletePhoto">Delete photo</button>
+    <a id="savePhoto" download>Save photo</a>
+  </div>
+</dialog>
+</html>
