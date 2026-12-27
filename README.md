@@ -2,6 +2,7 @@
   <img src="docs/images/pet-guard.svg" width="82" height="82" alt="">
 </p>
 <h1 align="center">Pet Guard for Mac</h1>
+<p align="center"><strong>Version 1.0.0</strong></p>
 <p align="center">
   <strong>Know who jumped on the kitchen counter, when it happened, and whether they stayed.</strong>
 </p>
@@ -71,6 +72,10 @@ open "$HOME/Applications/Pet Guard/Connect Arlo.command"
 open "$HOME/Applications/Pet Guard/Open Pet Guard.command"
 ```
 
+To reopen the dashboard later, press **⌘⇧G** in Finder, enter `~/Applications/Pet Guard/` and double-click **Open Pet Guard.command**. The launcher signs you in locally. After a dashboard update, press **⌘R** to refresh an open tab.
+
+**Keep the Mac awake, online and signed in.** Scrypted connects to Arlo, and Pet Guard watches the video for cats and hands. Both services start at login and macOS restarts them if they exit. You can close both browser tabs and let the display sleep.
+
 ### 3. Mark the worktop
 
 Select your camera and choose **Preview camera**. In the silent preview, click **Draw outline**, then select four corners in order around the surface. Keep chairs, the floor and nearby counters outside. Choose **Save outline**.
@@ -99,7 +104,7 @@ Once you hear the expected sound from the correct camera, select **Arm Pet Guard
 
 You can check the entire path from detection to sound without putting a cat on the counter. In the Pro 5 animal-sound profile, choose **Test with hand** during preview or **Enable hand debugging** while armed.
 
-For quieter testing, switch on **Soft hand tones** under the live view. A hand triggers the level 2 double tone, with the same tone again after four seconds if you keep your hand in place. Cat alerts still use the hiss and three barks. The switch is saved on this Mac.
+For quieter testing, choose **Enable hand debugging** while armed, then turn on **Soft hand tones** under the live view. The switch is visible only while hand debugging is enabled. A hand triggers the level 2 double tone, with the same tone again after four seconds if you keep your hand in place. Cat alerts still use the hiss and three barks. The switch is saved on this Mac.
 
 With **Soft hand tones** off, hand tests use the animal sounds.
 
@@ -112,7 +117,7 @@ With **Soft hand tones** off, hand tests use the animal sounds.
 
 One camera estimates the pose from the hand landmarks and the worktop outline. A hand hovering very close to the worktop can look the same as a hand resting on it.
 
-**End hand debugging** stops hand-triggered alerts and keeps cat alerts running. Live hand debugging stays enabled across reconnects and logins until you switch it off.
+**End hand debugging** stops hand triggers and hides the sound switch without changing your sound preference. Look for **Hand debugging off · Cat alerts armed** beneath the controls. Hand debugging stays on across reconnects and logins until you switch it off.
 
 ## Push notifications
 

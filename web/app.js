@@ -6,7 +6,11 @@ if (location.hash) {
   history.replaceState(null,'','/');
 }
 const key = sessionStorage.getItem('key');
-let state, draft, bitmap, stamp, list, saving=false;
+let state, draft, bitmap, stamp, list, saving=false, refreshVersion=0, handPending='';
+const handState=document.createElement('small');
+handState.setAttribute('role','status');
+handState.id='handState';
+el('trial').after(handState);
 const canvas=el('view'), ctx=canvas.getContext('2d');
 const level=()=>Number(el('level').value);
 const time=ms=>new Date(ms).toLocaleTimeString();
@@ -183,12 +187,17 @@ function render() {
   el('level').disabled=s.armed||s.busy;
   const animals=s.profile==='animals';
   el('trial').hidden=!s.hand&&(!animals||(!ready&&!s.armed)||!s.zone.length||!s.canPlayClips||!!draft);
+  el('softHandTones').hidden=!s.handDebug;
   el('softHandTones').setAttribute('aria-checked',String(!!s.softHandTones));
   el('softHandTones').disabled=saving||!!s.handSoundBusy;
   el('softHandTones').title=s.handSoundBusy?'Wait for this hand test to finish':
     'Quiet double tones for hand tests only. Cat alerts keep the hiss and barks.';
-  el('softHint').hidden=el('trial').hidden;
-  el('hand').textContent=s.handDebug?'End hand debugging':s.armed?'Enable hand debugging':s.hand?'End hand test':'Test with hand';
+  el('softHint').hidden=el('trial').hidden||!s.handDebug;
+  const handLabel=s.handDebug?'End hand debugging':s.armed?'Enable hand debugging':s.hand?'End hand test':'Test with hand';
+  if(el('hand').textContent!==handLabel)el('hand').textContent=handLabel;
+  const feedback=handPending||(s.armed&&animals?'Hand debugging '+(s.handDebug?'on':'off')+' · Cat alerts armed':'');
+  if(handState.textContent!==feedback)handState.textContent=feedback;
+  handState.hidden=!feedback;
   el('hand').disabled=saving||(!s.hand&&!active);
   el('repeat').hidden=s.hand||s.armed;
   const timing=s.handResult;
@@ -222,7 +231,9 @@ function render() {
   draw();
 }
 async function refresh() {
+  const version=++refreshVersion;
   const next=await (await request('/state')).json();
+  if(version!==refreshVersion)return;
   if (!state || next.armed || next.camera!==state.camera) el('level').value=next.level;
   if (!next.live || state?.camera!==next.camera) {
     bitmap?.close(); bitmap=null; stamp=null;
@@ -233,6 +244,7 @@ async function refresh() {
     const response=await request('/frame');
     if (response.status===200) {
       const newer=await createImageBitmap(await response.blob());
+      if(version!==refreshVersion){newer.close();return;}
       bitmap?.close(); bitmap=newer; stamp=next.latest;
     }
   }
@@ -241,13 +253,18 @@ async function refresh() {
 async function change(action,data={}) {
   if (saving) return;
   saving=true;
+  ++refreshVersion;
+  if(action==='cancelHand'||action==='debugHand'){
+    handPending=action==='cancelHand'?'Stopping hand detection…':'Enabling hand debugging…';
+    render();
+  }
   error();
   try {
     await request('/change',{action,...data});
     draft=null;
     await refresh();
   } catch(e) { error(e.message); }
-  finally { saving=false; render(); }
+  finally { saving=false; handPending=''; render(); }
 }
 el('camera').onchange=el('level').oninput=render;
 el('preview').onclick=()=>change('preview',{id:el('camera').value});

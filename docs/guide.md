@@ -43,7 +43,7 @@ With animal sounds armed, **Enable hand debugging** checks for hands and cats in
 
 Rest your hand palm down with all five fingers spread. Keep the wrist, palm and fingertips inside the outline. The dot on the hand marks the palm. Pet Guard checks finger extension, gaps, palm proportions and position in two consecutive frames. A single view can only estimate contact with the worktop. Look at the live hint if the pose is rejected.
 
-Switch on **Soft hand tones** below the camera to use a quiet level 2 double tone for each stage of a hand test. Switch it off for the hiss and three barks. The switch works while armed, persists across restarts and locks during a hand sound sequence. It leaves cat alerts and the explicit speaker checks unchanged. Quiet tests do not count towards testing the animal clips before arming.
+Switch on **Soft hand tones** below the camera to use a quiet level 2 double tone for each stage of a hand test. Switch it off for the hiss and three barks. The switch appears only while hand debugging is enabled and locks during a hand sound sequence. Your sound preference survives restarts and stays saved when you end hand debugging. It leaves cat alerts and the explicit speaker checks unchanged. Quiet tests do not count towards testing the animal clips before arming.
 
 Two matching frames start the first sound. Keep the hand still for the follow-up after four seconds. Short tracking losses pause the decision. After 500 ms without a matching pose the follow-up is cancelled, while an already queued first sound can finish. A fresh placement can trigger after 800 ms of clear video and speaker release. After a reconnect, allow two seconds clear. Wait for **Hand trigger ready**.
 

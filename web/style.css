@@ -47,6 +47,7 @@ canvas.edit{cursor:crosshair;touch-action:manipulation}
 #last,footer,p,.retention,.facts span{color:var(--muted)}
 #last{display:block;margin-top:2px}
 #trial button{font-size:13px;padding:9px 12px}
+#handState{flex-basis:100%;font-size:14px;font-weight:600;color:#196043}
 #trial #softHandTones{border-color:transparent;padding-inline:5px;gap:8px}
 #softHandTones span{display:flex;align-items:center;width:34px;height:20px;padding:3px;border-radius:20px;background:#69776f}
 #softHandTones span:before{content:"";width:14px;height:14px;border-radius:50%;background:white}
