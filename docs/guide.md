@@ -45,7 +45,7 @@ Rest your hand palm down with all five fingers spread. Keep the wrist, palm and 
 
 Switch on **Soft hand tones** below the camera to use a quiet level 2 double tone for each stage of a hand test. Switch it off for the hiss and three barks. The switch appears only while hand debugging is enabled and locks during a hand sound sequence. Your sound preference survives restarts and stays saved when you end hand debugging. It leaves cat alerts and the explicit speaker checks unchanged. Quiet tests do not count towards testing the animal clips before arming.
 
-Two matching frames start the first sound. Keep the hand still for the follow-up after four seconds. Short tracking losses pause the decision. After 500 ms without a matching pose the follow-up is cancelled, while an already queued first sound can finish. A fresh placement can trigger after 800 ms of clear video and speaker release. After a reconnect, allow two seconds clear. Wait for **Hand trigger ready**.
+Two matching frames start the first sound. Keep the hand still for the follow-up after four seconds. Armed hand debugging repeats both stages until you lift your hand and records a local clip and summary under Photos. The preview test ends after both stages. Short tracking losses pause the decision. After 500 ms without a matching pose the follow-up is cancelled, while an already queued first sound can finish. A fresh placement can trigger after 800 ms of clear video and speaker release. If video stalls or reconnects during an active armed hand test, keep your hand in place. Two new matching frames let the same sequence continue. If no test was active, allow two seconds clear after reconnecting. Wait for **Hand trigger ready**.
 
 ## Troubleshooting
 

@@ -51,14 +51,36 @@ let lastVideo=0, previewRequested=false;
 let retryAt=0, failures=0, previewUntil=0;
 const sequence=new CatAlerts();
 function saveVisit(r,patch){
-  activity.updateCat(r.camera,r.file,structuredClone(patch))
+  activity.updateVisit(r.camera,r.file,structuredClone(patch))
     .catch(()=>{if(activity.album.has(r.file))activity.photoError=true;});
 }
+function startVisit(row,jpeg,boxes,start,t,cooldown=false){
+  const camera=cfg.camera,firstSeenAt=latest-Math.round(t-start);
+  // Link only visits of the same kind, even when prior writes are pending.
+  activity.pending.then(()=>{
+    const prior=activity.gallery(camera,Infinity).items.find(v=>v.kind===row.kind &&
+      v.photo.label!=='other' && (row.kind==='cat'||v.photo.handTest));
+    if(prior && Number.isFinite(prior.photo.lastSeenAt) && !prior.photo.interrupted)
+      saveVisit({camera,file:prior.photo.file},{nextVisitMs:Math.max(0,firstSeenAt-prior.photo.lastSeenAt)});
+  });
+  const visitRecord={camera,file:captureAlert(row,jpeg,boxes),start,last:t,lastSeenAt:latest,cues:[],results:[]};
+  saveVisit(visitRecord,{results:[],cooldown,handTest:row.kind==='hand'});
+  job.clips.begin(visitRecord.file,t);
+  return visitRecord;
+}
+function observeVisit(r,t){
+  if(t-r.last>900)r.gap=true;
+  r.last=t;
+  r.lastSeenAt=latest;
+}
+function completeVisit(r,interrupted=false,reason){
+  if(!r)return;
+  const {start,last,gap,cues,results}=r;
+  saveVisit(r,{durationMs:gap||interrupted?null:Math.round(last-start),
+    lastSeenAt:r.lastSeenAt,spanMs:Math.round(last-start),interrupted,cues,results,reason});
+}
 function finishVisit(interrupted=false){
-  if(!record)return;
-  const {start,last,gap,cues,results}=record;
-  saveVisit(record,{durationMs:gap||interrupted?null:Math.round(last-start),
-    lastSeenAt:record.lastSeenAt,spanMs:Math.round(last-start),interrupted,cues,results});
+  completeVisit(record,interrupted);
   record=null;
 }
 let record;
@@ -74,7 +96,7 @@ const handSoundBusy=()=>!!(speaker?.hand || trial?.sequence.next);
 function beginHand(repeat,persistent=false) {
   audio='';
   handResult={visible:0,sightings:0};
-  trial={visit:new Visit(),first:0,result:handResult,repeat,sequence:new AlertSequence()};
+  trial={visit:new Visit(),first:0,result:handResult,repeat,debug:persistent,sequence:persistent?new CatAlerts():new AlertSequence()};
   if (persistent) return;
   const duration=repeat?900000:120000;
   trial.until=Date.now()+duration;
@@ -88,8 +110,10 @@ if (cfg.handDebug) {
 function finishHand(reason,allowRepeat=false,departure=null) {
   if (!trial) return;
   if (reason==='Timed out') log('system','Hand test expired');
-  if (!trial.release && trial.visit.occupied && trial.sequence.next)
+  if (!trial.release && trial.visit.occupied && trial.sequence.next?.level===6)
     log('hand',trial.result.soft?'Soft follow-up cancelled':'Barks cancelled',reason);
+  completeVisit(trial.record,!departure,reason);
+  trial.record=null;
   trial.sequence.cancel();
   // An ordinary withdrawal cancels later barks. Let a confirmed, already
   // queued first cue finish. Stops, cat priority and outages still abort.
@@ -106,6 +130,17 @@ function finishHand(reason,allowRepeat=false,departure=null) {
     status='Hand test complete';
   }
   cats=cats.filter(box=>!box.hand);
+}
+function pauseHand(test){
+  if(!test.sequence.paused)log('hand','Sounds paused','Video gap');
+  test.sequence.paused=true;
+  test.visit.hits=0;
+  test.departure=null;
+  if(test.record)test.record.gap=true;
+  if(speaker?.hand===test && !speaker.signal.aborted){
+    speaker.gapAbort=true;
+    speaker.abort();
+  }
 }
 function handFrame(test,hands,t,jpeg) {
   const candidates=hands.filter(box=>box.inside);
@@ -140,10 +175,15 @@ function handFrame(test,hands,t,jpeg) {
   if (seen) handResult.sightings++;
   if (hands.length) handResult.visible++;
   if (test.visit.occupied) {
-    if (t-test.visit.last>900 || t<test.visit.last) return finishHand('Video gap');
+    if (t-test.visit.last>900 || t<test.visit.last) {
+      if(!test.debug)return finishHand('Video gap');
+      pauseHand(test);
+    }
     if (!seen) {
       // Hand pose estimates can drop out or cross the outline for a few
       // frames. Hold the sequence without advancing it on a missing frame.
+      test.visit.last=t;
+      if(test.sequence.paused)test.visit.hits=0;
       test.departure??=new HandRelease(handResetMs);
       test.departure.update(false,t);
       if (t-test.departure.since>=handLossMs)
@@ -155,18 +195,24 @@ function handFrame(test,hands,t,jpeg) {
   }
   if (!test.visit.occupied && (!test.visit.hits||t-test.visit.last>900)) test.first=t;
   const entered=test.visit.update(seen,t);
-  const clip=test.sequence.cue(entered,seen,t,7,'animals');
-  status=test.visit.occupied?'Flat hand detected':seen?'Confirming flat hand…':hint??(cfg.armed?'Watching for cats and hands':'Waiting for hand');
-  if (!clip || speaker) return;
-  if (entered) test.result.soft=cfg.softHandTones;
+  if(test.record && seen)observeVisit(test.record,t);
+  const clip=test.sequence.cue(entered,seen,t,7,'animals',!!speaker,test.visit.hits,false);
+  status=test.sequence.paused?'Reconfirming flat hand…':test.visit.occupied?'Flat hand detected':seen?'Confirming flat hand…':hint??(cfg.armed?'Watching for cats and hands':'Waiting for hand');
   const elapsed=()=>Math.round(performance.now()-test.first);
-  handResult[clip+'CommandMs']=elapsed();
-  const trigger=entered && log('hand','Hand trigger confirmed','Two frames · '+handResult.hissCommandMs+' ms',{event:'trigger'});
-  cue(false,clip,when=>{test.result[clip+'ScheduledMs']=Math.round(when-test.first);},test);
-  if (trigger) {
+  if(entered){
+    test.result.soft=cfg.softHandTones;
+    const trigger=log('hand','Hand trigger confirmed','Two frames · '+elapsed()+' ms',{event:'trigger'});
     test.placements=[match.placement];
-    captureAlert(trigger,jpeg,[match]);
+    if(test.debug)test.record=startVisit(trigger,jpeg,[match],test.first,t);
+    else captureAlert(trigger,jpeg,[match]);
   }
+  if(!clip || speaker)return;
+  const result=test.result,owner=test.record,first=test.first;
+  result[clip+'CommandMs']??=elapsed();
+  cue(false,clip,when=>{
+    result[clip+'ScheduledMs']??=Math.round(when-first);
+    owner?.cues.push(clip);
+  },test);
 }
 const monitoring = () => cfg.armed || Date.now() < previewUntil;
 const live = () => !!frame && Date.now()-lastVideo < 2500;
@@ -186,7 +232,8 @@ function cameras() {
 }
 function stopStream() {
   stopComparison('Stream closed');
-  finishHand(cfg.handDebug?'Video interrupted':'Preview stopped');
+  if(cfg.armed && cfg.handDebug && trial?.debug && trial.visit.occupied && !trial.release)pauseHand(trial);
+  else finishHand(cfg.handDebug?'Video interrupted':'Preview stopped');
   if(cfg.armed && visit.occupied && record){
     // Reconnect within the same visit, requiring two new detections.
     sequence.paused=true;
@@ -281,7 +328,7 @@ function cue(isTest,level=cfg.level,scheduled,test) {
   const name=soft?(level==='bark'?'Soft follow-up':'Soft double tone'):
     level==='bark'?'Three barks':level==='hiss'?'Hiss':'Chirp at level '+level;
   const cause=isTest?'Speaker check':test?'Hand trigger':'Cat trigger';
-  const owner=source==='cat'?record:null;
+  const owner=source==='cat'?record:test?.record;
   const result={name,state:'sending'};
   owner?.results.push(result);
   function outcome(state){
@@ -306,13 +353,13 @@ function cue(isTest,level=cfg.level,scheduled,test) {
     outcome('sent');
     audio='Sent '+label+'.';
     log('sound',name+' sent',cause,{source,event:'sent'});
-    if (test && level==='bark' && trial===test) finishHand('Both sounds sent',true);
+    if (test && !test.debug && level==='bark' && trial===test) finishHand('Both sounds sent',true);
   }).catch(()=>{
-    test?.sequence.cancel();
+    if(!ctrl.gapAbort)test?.sequence.cancel();
     outcome(ctrl.signal.aborted?'stopped':'failed');
     audio=ctrl.signal.aborted?'Cue stopped.':'Playback failed. Check Arlo in Scrypted.';
     log('sound',name+(ctrl.signal.aborted?' stopped':' failed'),cause,{source,event:'stopped'});
-    if (test && trial===test && !test.release) finishHand('Playback stopped');
+    if (!ctrl.gapAbort && test && trial===test && !test.release) finishHand('Playback stopped');
   }).finally(()=>{
     clearTimeout(timer);
     speaker=null;
@@ -345,6 +392,7 @@ async function tick() {
     else if (frame && !live()) {
       stopComparison('Video stalled');
       if (!videoStalled){
+        if(trial?.debug && trial.visit.occupied && !trial.release)pauseHand(trial);
         const d=diagnostics();
         log('system','Video stalled',(d.issue||'Waiting for fresh frames')+
           ' · Frame age '+(d.received??'unknown')+' ms · Last analysis '+(d.analysis??'unknown')+' ms');
@@ -409,11 +457,7 @@ async function tick() {
       if (trial && (seen || visit.occupied) && (!trial.release || speaker?.hand===trial))
         finishHand('Cat in the area');
       status=seen?'Cat on bench':cats.some(box=>!box.hand)?'Cat in view':'Watching';
-      if (record && seen) {
-        if(t-record.last>900) record.gap=true;
-        record.last=t;
-        record.lastSeenAt=latest;
-      }
+      if (record && seen) observeVisit(record,t);
       if (previous && !visit.occupied) {
         sequence.cancel();
         finishVisit();
@@ -425,16 +469,7 @@ async function tick() {
         const catVisit=log('cat','Cat visit confirmed',!cfg.armed?'Preview only':!entered?'Alert cooldown active':
           'Two frames · '+Math.max(0,Math.round(performance.now()-catFirst))+' ms',{event:'visit'});
         if(cfg.armed){
-          // A fast replay may confirm the next visit before the last metadata write finishes.
-          const cameraId=cfg.camera, firstSeenAt=latest-Math.round(t-catFirst);
-          activity.pending.then(()=>{
-            const prior=activity.gallery(cameraId,Infinity).items.find(v=>v.kind==='cat' && v.photo.label!=='other');
-            if(prior && Number.isFinite(prior.photo.lastSeenAt) && !prior.photo.interrupted)
-              saveVisit({camera:cameraId,file:prior.photo.file},{nextVisitMs:Math.max(0,firstSeenAt-prior.photo.lastSeenAt)});
-          });
-          record={camera:cfg.camera,file:captureAlert(catVisit,jpeg,cats),start:catFirst,last:t,lastSeenAt:latest,cues:[],results:[]};
-          saveVisit(record,{results:[],cooldown:!entered});
-          clips?.begin(record.file,t);
+          record=startVisit(catVisit,jpeg,cats,catFirst,t,!entered);
         }
       }
       if (!seen && visit.occupied) status='Checking if the worktop is clear…';
@@ -640,7 +675,7 @@ createServer(async(req,res)=>{
         diagnostics:diagnostics(),comparison:comparison?.state,push:alerts.state,
         activityVersion:activity.version,photoVersion:activity.photoVersion,photoError:!!activity.photoError,
         storageError:activity.storageError,fps:live()?observations.rate(performance.now()):null,
-        cats:live()?cats:[],lastVisit,lastClear,nextLevel:sequence.next?.level??trial?.sequence.next?.level,canPlayClips:!!job?.close?.play,
+        cats:live()?cats:[],lastVisit,lastClear,nextLevel:sequence.next?.level??(trial?.sequence.paused?undefined:trial?.sequence.next?.level),canPlayClips:!!job?.close?.play,
         hand:!!trial,handSoundBusy:handSoundBusy(),repeatUntil:trial?.until&&trial.repeat?trial.until:null,handResult,preview:monitoring(),tested,testedClips:[...testedClips],busy:!!speaker,audio}), 'application/json');
     }
     if (req.method==='GET' && path==='/frame') return live()?end(200,frame,'image/jpeg'):end(204);

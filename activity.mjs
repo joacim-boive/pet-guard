@@ -105,9 +105,12 @@ export class Activity {
     return this.pending;
   }
   updateCat(camera,file,patch){
+    return this.updateVisit(camera,file,patch,'cat');
+  }
+  updateVisit(camera,file,patch,kind){
     const task=this.pending.then(async()=>{
       const item=this.album.get(file);
-      if(!item||item.camera!==camera||item.kind!=='cat')throw Error('Select a saved cat photo.');
+      if(!item||item.camera!==camera||(kind && item.kind!==kind))throw Error('Select a saved visit photo.');
       const photo={...item.photo,...patch};
       const dest=join(this.photos,file+'.json');
       await writeFile(dest+'.tmp',JSON.stringify({...item,photo}),{mode:0o600});

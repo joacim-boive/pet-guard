@@ -232,9 +232,9 @@ function render() {
   el('repeat').hidden=s.hand||s.armed;
   const timing=s.handResult;
   el('timing').textContent=[
-    s.handDebug?'Hand debugging stays on until stopped. Lift your hand out of the outline until the trigger is ready again.':'',
+    s.handDebug?'Spread all five fingers inside the outline. Sounds repeat every 4 seconds until you lift your hand. Review the recording and summary in Photos.':'',
     s.repeatUntil?'Hand mode until '+time(s.repeatUntil)+'. Lift your hand for about a second between attempts.':'',
-    s.hand?'Rest your hand palm down inside the outline. Spread all five fingers and hold still for 6 seconds for both sounds.':'',
+    s.hand&&!s.handDebug?'Rest your hand palm down inside the outline. Spread all five fingers and hold still for 6 seconds for both sounds.':'',
     timing?.reason,
     timing?.hissCommandMs && 'Trigger '+timing.hissCommandMs+' ms',
     timing?.hissScheduledMs && (timing.soft?'Soft double tone':'Hiss')+' queued for '+timing.hissScheduledMs+' ms',
@@ -250,8 +250,8 @@ function render() {
     el(clip).textContent=(s.testedClips.includes(clip)?'✓ ':'')+'Test '+(clip==='bark'?'barks':clip);
   }
   el('response').textContent=animals
-    ? 'One hiss, then three barks after 4 seconds only if the cat stays in view on the bench.'
-    : level()>5?'Start at 5 and increase one level every 8 seconds while the cat stays on the bench.':'One double chirp per visit.';
+    ? 'A hiss and three barks alternate every 4 seconds while the cat stays on the bench.'
+    : level()>5?'Start at 5 and increase one level every 8 seconds while the cat stays on the bench.':'One double chirp every 8 seconds while the cat stays on the bench.';
   el('test').disabled=!ready||!pick?.speaker||!!draft;
   el('audio').textContent=s.audio && (animals||s.level===level())?s.audio:s.armed?'':'Test with pets out of the room.';
   el('arm').disabled=!ready||!pick?.speaker||!s.zone.length||!s.tested||(!animals&&level()!==s.level)||!!draft;
@@ -317,7 +317,7 @@ el('softHandTones').onclick=()=>change('softHandTones',{enabled:!state.softHandT
 el('hand').onclick=()=>{
   if(state.hand) change('cancelHand');
   else if(state.armed) {
-    if(confirm('Enable hand-triggered sounds alongside cat alerts until you turn hand debugging off, including after login?')) change('debugHand');
+    if(confirm('Enable hand debugging until switched off, including after login? A spread hand triggers repeating sounds, a photo notification and a local recording with camera audio when available. Cat alerts stay on.')) change('debugHand');
   }
   else if(confirm(state.softHandTones?'Enable one hand test with soft double tones for up to two minutes?':
     'Pets clear? Enable one hand-triggered hiss and conditional barks for up to two minutes?'))change('hand');

@@ -1,5 +1,18 @@
 # Pet Guard changelog
 
+## 1.2.0 — 2026-12-28
+
+### Hand debugging
+
+- Test the full alert sequence with a flat hand in the zone. While monitoring is armed, a hiss and three barks alternate every four seconds until you lift your hand or change pose. Soft tones remain available.
+- Review hand tests with their own clips, sound history and timing. Hand tests stay separate from cat visits and statistics.
+- Pause hand alerts during video gaps. After a stall or reconnect, two fresh matching frames resume the same sequence without a second notification.
+
+### Camera audio
+
+- Keep incoming camera audio active during recording. Clips use the remote camera track and exclude the Mac microphone and outgoing cue feed.
+- Identify recordings that received only silence and save them as video only. Existing recordings are unchanged.
+
 ## 1.1.0 — 2026-12-28
 
 ### Cat visits

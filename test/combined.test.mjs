@@ -231,10 +231,18 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   await frames([],7);
   assert.equal((await state()).nextLevel,undefined);
   assert.deepEqual(await frames([],50,100,false),['hiss','bark','hiss','bark','hiss']);
-  // A real camera gap still cancels the in-flight sound and escalation.
+  // Abort on a gap, then resume the same sequence after two fresh frames.
   await frames([true],2,50,true);
   assert.equal((await frames([true],1,1000)).at(-1),'aborted');
   assert.equal((await state()).nextLevel,undefined);
+  const paused=await frames([true],1,4100,false);
+  assert.equal(paused.at(-1),'aborted');
+  assert.deepEqual(await frames([true],1,100,false),[...paused,'bark']);
+  const noticesBeforeReconnect=notices().length;
+  assert.equal(await frames(null),'ready');
+  assert.deepEqual(await frames([true],1,100000),[]);
+  assert.deepEqual(await frames([true],1),['hiss']);
+  assert.equal(notices().length,noticesBeforeReconnect);
   await frames([],25,100,false);
   const held=await frames([true],2);
   assert.equal(held.at(-1),'hiss');
@@ -259,19 +267,36 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.deepEqual(await frames([true],39),[2]);
   assert.deepEqual(await frames([true]),[2,2]);
   const afterTone=await state();
-  assert.ok(afterTone.handResult.soft && !afterTone.handSoundBusy);
+  assert.ok(afterTone.handResult.soft && afterTone.handSoundBusy);
+  assert.equal(afterTone.nextLevel,5);
+  await action('softHandTones',{enabled:false},400);
   assert.equal(afterTone.tested,false);
   assert.deepEqual(afterTone.testedClips,[]);
+  const countBeforeRepeat=notices().length;
+  assert.deepEqual(await frames([true],40),[2,2,2]);
+  assert.deepEqual(await frames([true],40),[2,2,2,2]);
+  assert.equal(notices().length,countBeforeRepeat);
   await frames([],12);
-  assert.deepEqual(await frames([true],2),[2,2,2]);
-  assert.deepEqual(await frames([],42),[2,2,2]);
-  assert.deepEqual(await frames([true,false],2,100,true),[2,2,2,'hiss']);
-  assert.deepEqual(await frames([],2),[2,2,2,'hiss']);
-  assert.deepEqual(await frames([false],1,100,false),[2,2,2,'hiss']);
-  assert.deepEqual(await frames([false],40),[2,2,2,'hiss','bark']);
+  assert.deepEqual(await frames([true],2),[2,2,2,2,2]);
+  assert.deepEqual(await frames([],42),[2,2,2,2,2]);
+  assert.deepEqual(await frames([true,false],2,100,true),[2,2,2,2,2,'hiss']);
+  assert.deepEqual(await frames([],2),[2,2,2,2,2,'hiss']);
+  assert.deepEqual(await frames([false],1,100,false),[2,2,2,2,2,'hiss']);
+  assert.deepEqual(await frames([false],40),[2,2,2,2,2,'hiss','bark']);
   // The speaker spy returns immediately. Allow the photo writes to settle.
   for(let n=0;n<50 && (await gallery()).total<savedBeforeSoft+3;n++) await wait(20);
   assert.equal((await gallery()).total,savedBeforeSoft+3);
+  const handFile=notices()[countBeforeRepeat-1].id+'.jpg';
+  const review=async()=> (await gallery()).items.find(i=>i.photo.file===handFile).photo;
+  for(let n=0;n<50 && (await review()).nextVisitMs==null;n++)await wait(20);
+  const handReview=await review();
+  assert.ok(handReview.handTest && handReview.spanMs>=12000);
+  assert.equal(handReview.interrupted,false);
+  assert.ok(Number.isFinite(handReview.nextVisitMs));
+  assert.deepEqual(handReview.results.map(r=>r.state),Array(4).fill('sent'));
+  assert.deepEqual(handReview.cues,['hiss','bark','hiss','bark']);
+  const catData=await fetch(origin+'/cats',{headers}).then(r=>r.json());
+  assert.ok(!catData.photos.some(p=>p.handTest||p.file===handFile));
   const soundLog=await history();
   assert.ok(soundLog.some(r=>r.source==='hand' && r.event==='softTone' && r.title==='Soft double tone queued'));
   assert.ok(soundLog.some(r=>r.source==='hand' && r.title==='Soft follow-up sent'));
@@ -280,7 +305,7 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   await frames([],76);
   // Another confirmed visit within the 30 second sound cooldown has its own frame.
   const visits=notices().length;
-  assert.deepEqual(await frames([false],2),[2,2,2,'hiss','bark']);
+  assert.deepEqual(await frames([false],2),[2,2,2,2,2,'hiss','bark']);
   assert.equal(notices().length,visits+1);
   const cooldown=notices().at(-1);
   const completed=notices().at(-2);

@@ -5,7 +5,7 @@ import {pattern} from './guard.mjs';
 
 // The Arlo Pro 5 accepts video and talk in the same call. The speaker-only
 // endpoint can acknowledge an offer without actually producing any sound.
-class Signaling {
+export class Signaling {
   options = {};
   __proxy_props = {options:this.options};
   constructor(page) { this.page=page; }
@@ -32,11 +32,21 @@ class Signaling {
         if(track.kind==='audio'){
           // Only the remote camera track. Never mix in the outgoing cue.
           try {
-            const input=ctx.createMediaStreamSource(new MediaStream([track]));
+            if(!window.recordAudio)return;
+            // Keep a playback sink attached so Chrome pulls the remote WebRTC
+            // stream even when the video element only carries video.
+            const stream=new MediaStream([track]);
+            const sink=window.remoteAudio=new Audio();
+            sink.muted=true;
+            sink.srcObject=stream;
+            sink.play().catch(()=>{});
+            const input=ctx.createMediaStreamSource(stream);
             const tap=ctx.createScriptProcessor(4096,1,1);
             tap.onaudioprocess=e=>{
               if(track.muted || track.readyState!=='live' || !window.recordAudio)return;
               const pcm=Int16Array.from(e.inputBuffer.getChannelData(0),v=>32767*Math.max(-1,Math.min(1,v)));
+              window.audioBlocks=(window.audioBlocks??0)+1;
+              for(const sample of pcm)window.audioPeak=Math.max(window.audioPeak??0,Math.abs(sample));
               window.receiveAudio(btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)))).catch(()=>{});
             };
             input.connect(tap);
@@ -205,7 +215,11 @@ export function startCall(camera,onFrame,onFailure,capturePlan,onAudio=()=>{},on
         const pc=window.pc;
         const stats=await pc.getStats();
         const video=[...stats.values()].find(s=>s.type==='inbound-rtp' && s.kind==='video');
-        return {state:pc.connectionState,bytes:video?.bytesReceived,frames:video?.framesDecoded,
+        const audio=[...stats.values()].find(s=>s.type==='inbound-rtp' && s.kind==='audio');
+        const peak=window.audioPeak;
+        window.audioPeak=0;
+        return {state:pc.connectionState,cameraAudio:{packets:audio?.packetsReceived,energy:audio?.totalAudioEnergy,
+          blocks:window.audioBlocks??0,peakDb:peak?Math.round(20*Math.log10(peak/32767)):null},bytes:video?.bytesReceived,frames:video?.framesDecoded,
           loss:video?.packetsLost,jitter:Math.round((video?.jitter??0)*1000)};
       });
       if(!closed)onStats(data);

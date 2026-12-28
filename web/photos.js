@@ -99,13 +99,13 @@ export function createPhotos(request,remove) {
       (photo.cooldown?'Sound cooldown active':'No sound sent');
     const span=Number.isFinite(photo.spanMs)?'First to last detection '+seconds(photo.spanMs)+
       (photo.durationMs==null?' (tracking gaps)':''):'Awaiting final timing';
-    const next=photo.interrupted?'Monitoring interrupted':photo.nextVisitMs!=null?
+    const next=photo.handTest?[photo.reason,photo.nextVisitMs!=null?'Next hand test after '+seconds(photo.nextVisitMs):''].filter(Boolean).join(' · '):photo.interrupted?'Monitoring interrupted':photo.nextVisitMs!=null?
       'Next cat visit after '+seconds(photo.nextVisitMs)+' (identity unconfirmed)':
       photo.spanMs!=null?'No later visit recorded yet':'';
     el('visitDetails').textContent=[sounds,span,next,'Sent means playback finished on the Mac. Speaker output is unverified.'].filter(Boolean).join('\n');
     const clip=photo.clip;
     watch.hidden=!clip?.seconds || !player.hidden;
-    clipStatus.textContent=clip?.seconds?clip.seconds+' s · '+(clip.audio?'Camera audio track':'Video only')+
+    clipStatus.textContent=clip?.seconds?clip.seconds+' s · '+(clip.audio?'Camera audio track':clip.silent?'Video only · Camera audio was silent':'Video only')+
       (clip.partial?' · Interrupted':''):clip?.failed?'Recording unavailable':'Recording or processing…';
   }
   dialog.onclose=()=>{
@@ -143,6 +143,7 @@ export function createPhotos(request,remove) {
       }));
       showBoxes(true);
       if(kind==='cat') renderTags();
+      else renderVisit(photo);
       el('savePhoto').href=url;
       el('savePhoto').download=filename(photo.time,kind);
       el('photoMessage').hidden=true;
@@ -158,7 +159,7 @@ export function createPhotos(request,remove) {
     const frame=document.createElement('span'),label=document.createElement('span');
     const date=document.createElement('small');
     date.textContent=stamp(photo.time);
-    label.append(names.get(photo.label)||(photo.results?'Review visit':'View photo'),date);
+    label.append(photo.handTest?'Review hand test':names.get(photo.label)||(photo.results?'Review visit':'View photo'),date);
     frame.setAttribute('aria-hidden','true');
     button.append(frame,label);
     button.onclick=()=>open(photo,kind);
@@ -182,6 +183,8 @@ export function createPhotos(request,remove) {
   }
   function sync(rows) {
     observer.disconnect();
+    const hand=selected && rows.find(row=>row.photo?.file===selected && row.kind==='hand');
+    if(hand)renderVisit(hand.photo);
     const available=new Set(rows.map(row=>row.photo?.file));
     for (const file of thumbs.keys()) if (!available.has(file)) thumbs.delete(file);
     if(selected && !available.has(selected) && !album.has(selected)) dialog.close();

@@ -33,11 +33,11 @@ export class Clips {
       clip=await encode(dest+'.tmp',this.frames.filter(f=>f.t>=start && f.t<=end),this.audio,end);
       if(!this.activity.album.has(file))throw Error('Deleted');
       await rename(dest+'.tmp',dest);
-      await this.activity.updateCat(this.camera,file,{clip:{...clip,partial}});
+      await this.activity.updateVisit(this.camera,file,{clip:{...clip,partial}});
     } catch {
       await unlink(dest+'.tmp').catch(()=>{});
       await unlink(dest).catch(()=>{});
-      await this.activity.updateCat(this.camera,file,{clip:{failed:true}}).catch(()=>{});
+      await this.activity.updateVisit(this.camera,file,{clip:{failed:true}}).catch(()=>{});
     }
   }
 }
@@ -48,13 +48,15 @@ export async function encode(path,frames,samples,end){
   end=Math.min(end,frames.at(-1).t+250);
   const count=Math.ceil((end-start)/250);
   const pcm=Buffer.alloc(count*24000);
-  let audio=false;
+  let received=false;
   for(const {t,data} of samples){
     const offset=Math.round((t-start)*48)*2-data.length;
     if(offset>=pcm.length || offset+data.length<=0)continue;
     data.copy(pcm,Math.max(0,offset),Math.max(0,-offset));
-    audio=true;
+    received=true;
   }
+  // A negotiated track can produce only zeroes throughout a visit.
+  const audio=received && pcm.some(byte=>byte!==0);
   const ff=spawn('/opt/homebrew/bin/ffmpeg',['-loglevel','error','-y','-f','mjpeg','-framerate','4','-i','pipe:0',
     ...(audio?['-f','s16le','-ar','48000','-ac','1','-i','pipe:3','-c:a','aac']:[]),
     '-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-c:v','libx264','-preset','veryfast','-threads','2','-pix_fmt','yuv420p','-movflags','+faststart','-f','mp4',path],
@@ -72,7 +74,7 @@ export async function encode(path,frames,samples,end){
   }
   ff.stdin.end();
   await done;
-  return {audio,seconds:count/4};
+  return {audio,seconds:count/4,...(received && !audio?{silent:true}:{})};
 }
 
 export async function readClip(activity,camera,file){

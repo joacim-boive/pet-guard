@@ -64,6 +64,6 @@ export class VideoHealth {
     else if(network!=null && network<2500 && (decode??Infinity)>=2500)issue='Video decoder stalled';
     else if(received>=2500)issue='Frame delivery delayed';
     return {issue,received,network,decode,detector,analysis:this.analysis,dropped:this.dropped,
-      loss:this.loss,jitter:this.jitter,state:this.state};
+      cameraAudio:this.cameraAudio,loss:this.loss,jitter:this.jitter,state:this.state};
   }
 }

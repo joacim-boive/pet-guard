@@ -122,6 +122,10 @@ For quieter testing, choose **Enable hand debugging** while armed, then turn on 
 
 With **Soft hand tones** off, hand tests use the animal sounds.
 
+While armed, hold a flat, spread hand in the outline for 12 seconds to test the repeating sequence. A hiss and three barks alternate every four seconds, or you hear a quiet double tone each time with soft tones enabled. Lift your hand to stop repeats. Wait for **Hand trigger ready** before starting again. Real cats take priority.
+
+Each confirmed hand placement sends one hand notification and saves a photo, a test summary and a local recording with camera audio when available. Choose **Photos → Review hand test → Watch visit** after the 30-second recording finishes. Hand tests do not affect cat counts, profiles, cooldowns or return times. The disarmed preview remains a short two-stage speaker test without video recording.
+
 | Try this | What you should see or hear |
 | --- | --- |
 | Hold a fist over the counter or keep your fingers together. | No hand alert or new hand photo. |
