@@ -23,7 +23,7 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   let child;
   t.after(()=>{ child?.kill();rmSync(root,{recursive:true,force:true}); });
   mkdirSync(cwd);
-  for (const name of ['server.mjs','guard.mjs','activity.mjs','motion.mjs']) copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name));
+  for (const name of ['server.mjs','guard.mjs','activity.mjs','clips.mjs','health.mjs','motion.mjs']) copyFileSync(new URL('../'+name,import.meta.url),join(cwd,name));
   mkdirSync(join(cwd,'push'));
   writeFileSync(join(cwd,'push','index.mjs'),`
     import {appendFileSync} from 'node:fs';
@@ -135,6 +135,13 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   const catOnly=await state();
   assert.ok(catOnly.armed && !catOnly.hand && !catOnly.handDebug);
   assert.deepEqual(await frames([false],40),['hiss','bark','hiss','hiss','bark']);
+  const repeated=['hiss','bark','hiss','hiss','bark','hiss','bark'];
+  assert.deepEqual(await frames([false],40),repeated.slice(0,-1));
+  assert.deepEqual(await frames([false],40),repeated);
+  assert.deepEqual(await frames([],42),repeated);
+  assert.deepEqual(await frames([false]),repeated);
+  assert.deepEqual(await frames([false]),[...repeated,'hiss']);
+  assert.deepEqual(await frames([],65),[...repeated,'hiss']);
   for(let n=0;n<50 && (await gallery()).total<3;n++) await wait(20);
   const rows=await history();
   const notices=()=>readFileSync(join(cwd,'push.log'),'utf8').trim().split('\n').map(line=>JSON.parse(line));
@@ -258,7 +265,9 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   await frames([],12);
   assert.deepEqual(await frames([true],2),[2,2,2]);
   assert.deepEqual(await frames([],42),[2,2,2]);
-  assert.deepEqual(await frames([true,false],2),[2,2,2,'hiss']);
+  assert.deepEqual(await frames([true,false],2,100,true),[2,2,2,'hiss']);
+  assert.deepEqual(await frames([],2),[2,2,2,'hiss']);
+  assert.deepEqual(await frames([false],1,100,false),[2,2,2,'hiss']);
   assert.deepEqual(await frames([false],40),[2,2,2,'hiss','bark']);
   // The speaker spy returns immediately. Allow the photo writes to settle.
   for(let n=0;n<50 && (await gallery()).total<savedBeforeSoft+3;n++) await wait(20);
@@ -274,6 +283,13 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   assert.deepEqual(await frames([false],2),[2,2,2,'hiss','bark']);
   assert.equal(notices().length,visits+1);
   const cooldown=notices().at(-1);
+  const completed=notices().at(-2);
+  const previousVisit=async()=> (await gallery()).items.find(v=>v.photo.file===completed.id+'.jpg').photo;
+  for(let n=0;n<50 && !(await previousVisit()).nextVisitMs;n++) await wait(20);
+  const summary=await previousVisit();
+  assert.ok(summary.spanMs>=4000);
+  assert.deepEqual(summary.results,[{name:'Hiss',state:'sent'},{name:'Three barks',state:'sent'}]);
+  assert.ok(Number.isFinite(summary.nextVisitMs));
   assert.equal(cooldown.kind,'cat');
   for(let n=0;n<50 && (await gallery()).total<savedBeforeSoft+4;n++) await wait(20);
   assert.equal(readFileSync(join(root,'alert-photos',cooldown.id+'.jpg'),'utf8'),cooldown.frame);

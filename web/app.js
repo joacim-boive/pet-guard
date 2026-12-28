@@ -5,7 +5,22 @@ if (location.hash) {
   sessionStorage.setItem('key', location.hash.slice(1));
   history.replaceState(null,'','/');
 }
-const key = sessionStorage.getItem('key');
+const remote=location.port==='9717' && location.protocol==='https:';
+let key=sessionStorage.getItem('key');
+el('homeLogin').onsubmit=async event=>{
+  event.preventDefault();
+  const code=el('homeDigits').value.replace(/\s/g,'');
+  const status=el('loginStatus');
+  if(!/^\d{8}$/.test(code)){status.textContent='Enter eight digits.';return;}
+  const button=el('homeLogin').querySelector('button');
+  button.disabled=true;
+  try{
+    const response=await fetch('/session',{method:'POST',headers:{'X-Dashboard-Code':code},signal:AbortSignal.timeout(8000)});
+    if(response.ok) location.replace('/');
+    else status.textContent='Check the latest code in Pet Guard Alerts and try again.';
+  }catch{status.textContent='Check your Wi-Fi and try again.';}
+  finally{button.disabled=false;}
+};
 let state, draft, bitmap, stamp, list, saving=false, refreshVersion=0, handPending='';
 const handState=document.createElement('small');
 handState.setAttribute('role','status');
@@ -19,13 +34,18 @@ function error(message='') {
   el('error').textContent=message;
 }
 async function request(path, data) {
-  const options={headers:{Authorization:'Bearer '+key},signal:AbortSignal.timeout(data?.action?.endsWith('Push')?25000:5000)};
+  const options={headers:key?{Authorization:'Bearer '+key}:{},signal:AbortSignal.timeout(data?.action?.endsWith('Push')?25000:5000)};
   if (data) Object.assign(options,{method:'POST',body:JSON.stringify(data)});
   const res=await fetch(path,options);
   if (res.status===403) {
-    el('locked').hidden=false;
+    if(remote)el('homeLogin').hidden=false;
+    else el('locked').hidden=false;
     el('panel').hidden=true;
     throw Error('Open the launcher to sign in.');
+  }
+  if(remote && path==='/state' && res.ok){
+    sessionStorage.removeItem('key');
+    key=null;
   }
   if (!res.ok) throw Error(await res.text());
   return res;
@@ -168,6 +188,16 @@ function render() {
   el('hint').textContent=!pick?'Connected cameras will appear automatically.':
     pick.online===false&&!active?'Scrypted reports the camera offline. Check power and the Arlo connection.':
     current&&s.preview?'Looking for fresh frames…':'Select the Pro 5 and start a live preview.';
+  const health=s.diagnostics??{};
+  const ms=value=>value==null?'—':value+' ms';
+  el('videoStats').textContent=[
+    'Last incoming data '+ms(health.network),'Last decoded frame '+ms(health.decode),
+    'Last delivered frame '+ms(health.received),'Last analysis '+ms(health.analysis),
+    'Late results '+(health.dropped??'—'),'Packets lost '+(health.loss??'—'),'Jitter '+ms(health.jitter)
+  ].join(' · ');
+  el('videoReason').textContent=[health.issue,health.retrySeconds?'Retry in '+health.retrySeconds+' s':'',
+    health.outageSeconds&&!s.live?'Offline for '+health.outageSeconds+' s':'',
+    health.lastFailure?'Last interruption · '+health.lastFailure:''].filter(Boolean).join(' · ');
   el('status').textContent=s.handDebug&&s.status==='Ready for another hand test'?'Hand trigger ready · Cat alerts on':s.status;
   el('last').textContent=s.cats.length?s.cats.map(box=>
     (box.hand?'Hand':'Cat')+' '+Math.round(box.confidence*100)+'% · '+
@@ -227,7 +257,7 @@ function render() {
   el('arm').disabled=!ready||!pick?.speaker||!s.zone.length||!s.tested||(!animals&&level()!==s.level)||!!draft;
   el('arm').hidden=s.armed;
   el('stop').hidden=!s.preview&&!s.busy;
-  el('help').textContent=s.handDebug?'Ending hand debugging keeps cat alerts on. Stop monitoring turns both off.':s.armed?'Monitoring continues when this tab closes. A new visit requires a clear bench for 5 seconds and a 30-second cooldown.':animals?'Test both sounds and save the outline before arming.':'Choose a camera, save the outline and test the speaker to arm.';
+  el('help').textContent=s.handDebug?'Ending hand debugging keeps cat alerts on. Stop monitoring turns both off.':s.armed?'Sounds repeat while the cat stays in the zone. Five clear seconds end the visit. New sound sequences have a 30-second cooldown.':animals?'Test both sounds and save the outline before arming.':'Choose a camera, save the outline and test the speaker to arm.';
   draw();
 }
 async function refresh() {
@@ -309,9 +339,10 @@ async function poll() {
   } catch {
     el('mode').textContent='Offline';
     el('panel').hidden=true;
+    if(!el('homeLogin').hidden){el('mode').textContent='Sign in';return;}
     if (el('locked').hidden) error('Connection lost. Retrying…');
   }
   setTimeout(poll,document.hidden?3000:state?.preview?180:1300);
 }
-if (key) poll();
+if (key||remote) poll();
 else el('locked').hidden=false;

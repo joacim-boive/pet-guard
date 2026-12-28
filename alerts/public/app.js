@@ -4,7 +4,7 @@ const mac=!ios&&/Mac/.test(navigator.platform);
 const android=/Android/.test(navigator.userAgent);
 const label=ios?(/iPhone/.test(navigator.userAgent)?'iPhone':'iPad'):mac?'Mac':android?'Android':'Browser';
 const installed=navigator.standalone||matchMedia('(display-mode: standalone)').matches;
-const titles={cat:'Cat on the bench',hand:'Hand detected',test:'Test notification'};
+const titles={cat:'Cat on the bench',hand:'Hand detected',test:'Test notification',outage:'Monitoring unavailable'};
 let reg,key,subscription;
 const message=value=>el('message').textContent=value;
 function setup(visible){
@@ -12,9 +12,88 @@ function setup(visible){
   el('options').setAttribute('aria-expanded',String(visible));
   el('options').textContent=visible?'Done':'Settings';
 }
+function dashboardURL(value){
+  try{
+    if(/^[a-z0-9-]+(\.local)?$/i.test(value||''))value='https://'+value.replace(/\.local$/i,'')+'.local:9717';
+    const url=new URL(value);
+    if(url.protocol==='https:' && !url.username && !url.password && url.pathname==='/' && !url.search && !url.hash)
+      return url.origin+'/';
+  }catch{}
+  return '';
+}
+el('vpn').onsubmit=event=>{
+  event.preventDefault();
+  const url=dashboardURL(el('address').value);
+  if(!url) return message('Enter only the HTTPS origin, without a path, password or key.');
+  localStorage.setItem('dashboard',el('address').value);
+  renderSettings();
+  message('Dashboard link saved on this device.');
+};
+const hex=bytes=>Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+let updateLink,copyTimer;
+async function copyCode(){
+  const code=el('digits').textContent.replace(/\s/g,'');
+  if(!/^\d{8}$/.test(code))return;
+  clearTimeout(copyTimer);
+  const status=el('copyStatus');
+  try{
+    await navigator.clipboard.writeText(code);
+    status.textContent='Code copied';
+  }catch{
+    status.textContent='Copy unavailable. Touch and hold the digits to copy.';
+  }
+  copyTimer=setTimeout(()=>{status.textContent='Tap to copy';},3500);
+}
+el('digits').onclick=copyCode;
+el('homeCode').querySelector('summary').onclick=()=>{
+  clearTimeout(copyTimer);
+  el('copyStatus').textContent='Tap to copy';
+};
+async function signLink(url){
+  const link=el('dashboard');
+  const origin=new URL(url).origin;
+  const time=Date.now(),nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
+  const device=subscription;
+  try{
+    const key=await crypto.subtle.importKey('raw',device.getKey('auth'),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+    const data=new TextEncoder().encode(['petguard-lan-v1',origin,time,nonce].join('\n'));
+    const proof=hex(await crypto.subtle.sign('HMAC',key,data));
+    if(device===subscription && dashboardURL(localStorage.getItem('dashboard'))===url){
+      const challenge=new TextEncoder().encode(['petguard-home-v1',origin,Math.floor(time/120000)].join('\n'));
+      const signed=await crypto.subtle.sign('HMAC',key,challenge);
+      const digits=String(new DataView(signed).getUint32(0)%100000000).padStart(8,'0');
+      if(el('digits').textContent.replace(/\s/g,'')!==digits)el('copyStatus').textContent='Tap to copy';
+      el('digits').textContent=digits.slice(0,4)+' '+digits.slice(4);
+      el('homeCode').hidden=false;
+      link.href=url+'#'+time+'.'+nonce+'.'+proof;
+      link.textContent='Open dashboard ↗';
+    }
+  }catch{message('Could not sign in. Reopen Pet Guard to try again.');}
+}
 function renderSettings(){
   const linked=subscription&&localStorage.getItem('connected')===subscription.endpoint;
   const enabled=linked&&Notification.permission==='granted';
+  const url=mac?'petguard://dashboard':dashboardURL(localStorage.getItem('dashboard'));
+  el('vpn').hidden=!enabled||mac;
+  el('address').value=mac?'':localStorage.getItem('dashboard')||'';
+  el('homeCode').hidden=true;
+  const link=el('dashboard');
+  link.hidden=!enabled;
+  clearInterval(updateLink);
+  updateLink=null;
+  link.textContent=url?'Open dashboard ↗':'Set up home dashboard';
+  if(url){
+    link.onclick=null;
+    if(enabled && !mac && new URL(url).hostname.endsWith('.local') && new URL(url).port==='9717'){
+      link.removeAttribute('href');
+      link.textContent='Preparing dashboard…';
+      signLink(url);
+      updateLink=setInterval(()=>signLink(url),15000);
+    }else link.href=url;
+  }else{
+    link.href='#vpn';
+    link.onclick=e=>{e.preventDefault();setup(true);el('address').focus();};
+  }
   el('options').hidden=!enabled;
   el('hero').hidden=!!enabled;
   el('lead').textContent=enabled?'Cat and hand notifications are enabled on this device. To pair again, request a new code.':'Get a notification when Pet Guard spots a cat or a spread hand on the bench.';
@@ -201,6 +280,7 @@ el('markAll').onclick=()=>refresh('all');
 let resumeTimer;
 function resume(){
   if(document.hidden)return;
+  if(updateLink && subscription && !mac)signLink(dashboardURL(localStorage.getItem('dashboard')));
   refresh();
   // iOS can resume the app before the background worker commits the tap.
   clearTimeout(resumeTimer);

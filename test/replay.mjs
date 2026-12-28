@@ -9,7 +9,7 @@ const cwd=root+'/runtime';
 mkdirSync(cwd);
 writeFileSync(root+'/local-login','test-only');
 writeFileSync(root+'/ui-key','test-key');
-for(const f of ['web','push','guard.mjs','motion.mjs','stream.mjs','camera-call.mjs','activity.mjs']) symlinkSync(resolve(f),cwd+'/'+f);
+for(const f of ['web','push','guard.mjs','motion.mjs','stream.mjs','camera-call.mjs','activity.mjs','clips.mjs','health.mjs']) symlinkSync(resolve(f),cwd+'/'+f);
 copyFileSync('.build/detect',cwd+'/detect');
 copyFileSync('server.mjs',cwd+'/server.mjs');
 writeFileSync(cwd+'/bridge.mjs',`
@@ -17,7 +17,7 @@ export const videoArgs=()=>['-re','-loop','1','-framerate','4','-i','photo.jpg']
 import {appendFileSync} from "node:fs"
 const device={id:'21',pluginId:'@scrypted/arlo',name:'Pro 5 test',interfaces:['Intercom','VideoCamera'],
 
-startIntercom:m=>appendFileSync('speaker.log','start '+m.inputArguments.join(' ')+'\\n'),stopIntercom:()=>appendFileSync('speaker.log','stop\\n')};
+startIntercom:m=>appendFileSync('speaker.log','start '+Date.now()+' '+m.inputArguments.join(' ')+'\\n'),stopIntercom:()=>appendFileSync('speaker.log','stop\\n')};
 export const connectScryptedClient=async()=>({systemManager:{getSystemState:()=>({'21':{}}),getDeviceById:()=>device},
 mediaManager:{createFFmpegMediaObject:m=>m}});`);
 copyFileSync('.build/YellowLabradorLooking_new.jpg',cwd+'/photo.jpg');
@@ -30,6 +30,10 @@ try {
  page.setDefaultTimeout(10000);
  page.on('dialog',d=>d.accept());
  const origin='http://127.0.0.1:19716';
+ for(let attempt=0;attempt<100;attempt++){
+   if(await fetch(origin).then(r=>r.ok,()=>false))break;
+   await wait(100);
+ }
  assert.equal((await fetch(origin+'/state')).status,403);
  assert.equal((await fetch(origin+'/activity')).status,403);
  assert.equal((await fetch(origin+'/photos')).status,403);
@@ -53,6 +57,10 @@ try {
  for (const pid of pids) process.kill(Number(pid),'SIGTERM');
  await page.locator('#status').filter({hasText:/^Cat on bench$/}).waitFor({timeout:20000});
  await page.locator('#catCount').getByText('1',{exact:true}).waitFor();
+ assert.equal(readFileSync(cwd+'/speaker.log','utf8').split('start').length-1,2);
+ await page.click('#videoHealth summary');
+ await page.waitForFunction(()=>/Last analysis [0-9]+ ms/.test(document.querySelector('#videoStats').textContent));
+ await page.click('#videoHealth summary');
  await page.click('[data-kind="cat"]');
  await page.locator('#entries').getByText('Cat visit confirmed').waitFor();
  assert.equal(await page.locator('#entries li.system').count(),0);
@@ -76,6 +84,9 @@ try {
  assert.equal(await page.locator('#photoViewer').evaluate(d=>d.scrollHeight<=d.clientHeight),true);
  assert.match(await page.locator('#photoTime').textContent(),/\d{2}:\d{2}:\d{2}/);
  assert.equal(await page.locator('#photoOriginal').evaluate(img=>img.naturalWidth),960);
+ await page.getByRole('button',{name:'Cat 1',exact:true}).click();
+ await page.waitForSelector('#catTags button[aria-pressed=true]');
+ await page.waitForFunction(()=>document.querySelector('#catSummary').textContent.startsWith('1 confirmed'));
  await page.click('#photoOutline');
  assert.equal(await page.locator('#photoBoxes').isVisible(),false);
  const saving=page.waitForEvent('download');
@@ -110,19 +121,30 @@ try {
  await page.waitForSelector('.photoPreview canvas');
  await page.click('.photoPreview');
  await page.waitForSelector('#photoViewer[open] #photoBoxes rect');
+ await page.waitForSelector('#loadClip',{timeout:45000});
+ assert.match(await page.textContent('#visitDetails'),/Chirp at level 1 sent/);
+ assert.equal((await fetch(origin+'/clip/'+photo.file)).status,403);
+ await page.click('#loadClip');
+ await page.waitForFunction(()=>document.querySelector('#visitClip').currentTime>0);
  await page.click('#deletePhoto');
  await page.waitForSelector('#photoViewer[open]',{state:'detached'});
  await page.locator('#empty').waitFor();
  assert.equal((await fetch(endpoint,auth)).status,404);
+ assert.equal((await fetch(origin+'/clip/'+photo.file,auth)).status,404);
  assert.equal(existsSync(root+'/alert-photos/'+photo.file),false);
  await page.getByText('Armed',{exact:true}).waitFor();
- await wait(5400);
- assert.equal(readFileSync(cwd+'/speaker.log','utf8').split('start').length-1,2);
- assert.equal(readFileSync(cwd+'/speaker.log','utf8').split('stop').length-1,2);
+ const journal=()=>readFileSync(cwd+'/speaker.log','utf8').trim().split('\n');
+ const times=journal().filter(row=>row.startsWith('start')).slice(1).map(row=>Number(row.split(' ')[1]));
+ assert.ok(times.length>=4);
+ for(let i=1;i<times.length;i++)assert.ok(Math.abs(times[i]-times[i-1]-8000)<1000);
  await page.setViewportSize({width:375,height:720});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
  await page.click('#stop');
  await page.getByText('Disarmed',{exact:true}).waitFor();
  assert.equal(JSON.parse(readFileSync(root+'/settings.json')).armed,false);
- console.log('PASS preview, polygon, arm gate, silent dog, stream dropout, cat visit, one automatic intercom pair, alert photo, viewer, download, activity filters, pause, export, clear, stop');
+ await wait(300);
+ const entries=journal();
+ assert.equal(entries.length%2,0);
+ entries.forEach((entry,i)=>assert.equal(entry.split(' ')[0],i%2?'stop':'start'));
+ console.log('PASS preview, polygon, arm gate, silent dog, stream dropout, cat visit, repeating intercom pairs, alert photo, viewer, download, activity filters, pause, export, clear, stop');
 } finally { await browser?.close();child.kill();rmSync(root,{recursive:true,force:true}); }

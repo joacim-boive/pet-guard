@@ -13,7 +13,7 @@ cp push/index.mjs push/sample.jpg "$dest/push/"
 cp sounds/*.wav "$dest/sounds/"
 swiftc -O -warnings-as-errors Detector.swift -o .build/detect
 cp web/* "$dest/web/"
-cp activity.mjs guard.mjs motion.mjs bridge.mjs server.mjs stream.mjs camera-call.mjs scripts/bootstrap.mjs "$dest/"
+cp health.mjs clips.mjs activity.mjs guard.mjs motion.mjs bridge.mjs server.mjs stream.mjs camera-call.mjs scripts/bootstrap.mjs "$dest/"
 cp .build/detect "$dest/detect-new"
 mv "$dest/detect-new" "$dest/detect"
 python3 scripts/service.py monitor
@@ -22,6 +22,7 @@ for attempt in {1..35}; do
     for launcher in "Connect Arlo.command" "Open Pet Guard.command"; do
       install -m 700 "$launcher" "$launchers/$launcher"
     done
+    /bin/zsh scripts/dashboard-link.sh
     echo "Pet Guard is running. Open the launchers in $launchers."
     exit 0
   fi

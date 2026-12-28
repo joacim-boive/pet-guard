@@ -177,3 +177,20 @@ test('leaving the worktop or losing visibility after the hiss suppresses the bar
     if(reason==='left')assert.equal(visit.occupied,false);
   }
 });
+
+test('cat alerts repeat without overlapping or exceeding the tested ceiling',async()=>{
+  const {CatAlerts}=await import('../guard.mjs');
+  for(const [profile,limit,expected] of [
+    ['animals',7,['hiss','bark','hiss','bark','hiss']],
+    ['chirp',3,[3,3,3,3,3]],['chirp',7,[5,6,7,7,7]]]){
+    const seq=new CatAlerts(), played=[];
+    const interval=profile==='animals'?4000:8000;
+    for(let t=0;t<=interval*4+500;t+=250){
+      const cue=seq.cue(t===0,true,t,limit,profile,t===interval,2,false);
+      if(cue)played.push([cue,t]);
+    }
+    assert.deepEqual(played,expected.map((v,i)=>[v,i?i*interval+250:0]));
+    seq.cancel();
+    assert.equal(seq.cue(false,true,interval*5,limit,profile,false,2,false),undefined);
+  }
+});

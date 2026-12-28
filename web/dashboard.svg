@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 104 104">
+<title>Pet Guard Dashboard</title>
+<rect width="104" height="104" fill="#c6f0cb"/>
+<rect x="14" y="19" width="76" height="57" rx="12" fill="#192f27"/>
+<path d="M52 74v10m-13 0h26" fill="none" stroke="#192f27" stroke-width="6" stroke-linecap="round"/>
+<g transform="translate(29 24) scale(1.05)">
+<path fill="#ff7346" d="M3 8q0-5 5-2l9 6q5-1 10 0l9-6q5-3 5 2v17c0 19-38 19-38 0Z"/>
+<path d="M13 21v5m18-5v5m-11 0h4l-2 2z" stroke="#192f27" stroke-width="3" stroke-linecap="round"/>
+</g>
+<circle cx="80" cy="29" r="3" fill="#c6f0cb"/>
+</svg>

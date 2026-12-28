@@ -1,6 +1,6 @@
-const shell='pet-guard-v3';
+const shell='pet-guard-v9';
 const assets=['/','/app.js','/style.css','/manifest.webmanifest','/icon.svg','/icon-180.png','/icon-192.png','/icon-512.png','/maskable.png'];
-const titles={cat:'Cat on the bench',hand:'Hand detected',test:'Test notification'};
+const titles={cat:'Cat on the bench',hand:'Hand detected',test:'Test notification',outage:'Monitoring unavailable'};
 // Only an opaque event ID goes into the link. Permission and key stay in IndexedDB.
 function alertURL(id){
   const url=new URL('/',self.location.origin);
@@ -85,7 +85,7 @@ async function update({add,mark,port,open,ack}){
   if(fresh){
     const stamp=new Date(add.time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
     await self.registration.showNotification(titles[add.kind],{
-      body:(add.photo?'Tap to view photo':add.kind==='test'?'Pet Guard is connected':'Kitchen bench')+' · '+stamp,
+      body:(add.kind==='outage'?'No live video for a minute. Pet Guard is reconnecting.':add.photo?'Tap to view photo':add.kind==='test'?'Pet Guard is connected':'Kitchen bench')+' · '+stamp,
       timestamp:add.time,icon:'/icon-192.png',tag:add.id,data:{id:add.id},
       ...(add.photo?{navigate:alertURL(add.id)}:{})
     });

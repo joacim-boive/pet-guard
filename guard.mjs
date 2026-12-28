@@ -152,9 +152,37 @@ export class HandRelease {
   }
 }
 
+// Cat alerts stay scheduled for one visit. A missed frame can never fire a cue.
+export class CatAlerts {
+  next=null;
+  lastSeen=-Infinity;
+  paused=false;
+  absent(t){return t-this.lastSeen>900;}
+  cancel(){this.next=null;this.paused=false;}
+  cue(entered,seen,time,ceiling,profile,busy,hits,videoGap){
+    const animal=profile==='animals';
+    if(this.next && (videoGap || this.absent(time)))this.paused=true;
+    if(!seen)return;
+    this.lastSeen=time;
+    if(entered){
+      this.next={level:animal?5:Math.min(5,ceiling),at:time};
+      this.paused=false;
+    }
+    if(this.paused && hits>=2)this.paused=false;
+    if(!this.next || this.paused || busy || time<this.next.at)return;
+    const {level}=this.next;
+    this.next={level:animal?(level===5?6:5):Math.min(ceiling,level+1),
+      at:time+(animal?4000:8000)};
+    return animal?(level===5?'hiss':'bark'):level;
+  }
+}
+
 // The selected level is always a hard ceiling. At 1–5 use the original single
 // cue. At 6 or 7 start at 5 and advance only on uninterrupted positive frames.
 export class AlertSequence {
+  constructor(grace=0){ this.grace=grace; }
+  lastSeen=-Infinity;
+  absent(t){ return !this.grace || t-this.lastSeen>this.grace; }
   lastFrame = -Infinity;
   next = null;
   cancel() { this.next=null; }
@@ -167,7 +195,8 @@ export class AlertSequence {
   update(entered,seen,time,ceiling,interval=8000) {
     const gap=time-this.lastFrame;
     this.lastFrame=time;
-    if (!seen || gap>900 || gap<0) this.cancel();
+    if (gap>900 || gap<0 || (this.grace ? this.absent(time) : !seen)) this.cancel();
+    if(seen)this.lastSeen=time;
     if (!seen) return;
     if (entered) {
       this.cancel();

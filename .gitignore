@@ -14,4 +14,9 @@ runtime/
 *.tmp
 .vercel/
 push.json
+cats.json
 __pycache__/
+lan.key
+lan.crt
+lan.json
+outage.json

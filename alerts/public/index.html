@@ -18,6 +18,12 @@
     <button id="options" hidden aria-controls="setup" aria-expanded="false">Settings</button>
   </header>
   <main>
+    <a id="dashboard" hidden rel="noopener noreferrer" target="_blank">Open dashboard ↗</a>
+    <details id="homeCode" hidden><summary>Dashboard sign-in code</summary>
+      <p>Enter this code in the Dashboard Home Screen app on your own phone. It changes every two minutes.</p>
+      <button type="button" id="digits" aria-describedby="copyStatus"></button>
+      <span id="copyStatus" role="status">Tap to copy</span>
+    </details>
     <section id="setup" aria-labelledby="heading">
       <div id="hero" aria-hidden="true">
         <svg viewBox="0 0 310 140" fill="none" stroke="#c6f0cb" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -41,6 +47,12 @@
         <button class="primary" id="pair">Check code</button>
         <button class="primary" id="enable" type="button" hidden>Allow notifications</button>
         <button type="button" id="reset" hidden>Use a different code</button>
+      </form>
+      <form id="vpn" hidden>
+        <label for="address">Mac local hostname</label>
+        <small>On home Wi-Fi, enter the Mac’s local name, such as studio.local. Saved only on this device.</small>
+        <input id="address" autocorrect="off" inputmode="url" type="text" required placeholder="studio.local" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button>Save dashboard link</button>
       </form>
       <button id="disconnect" hidden>Turn off notifications on this device</button>
     </section>

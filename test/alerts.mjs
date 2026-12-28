@@ -67,7 +67,7 @@ try{
       if(!options.userVisibleOnly||options.applicationServerKey.byteLength!==65)throw Error('Missing subscription options');
       return {endpoint:'https://test.invalid/device',toJSON(){return {endpoint:this.endpoint};}};
     };
-    PushManager.prototype.getSubscription=async()=>localStorage.getItem('connected')?{endpoint:'https://test.invalid/device'}:null;
+    PushManager.prototype.getSubscription=async()=>localStorage.getItem('connected')?{endpoint:'https://test.invalid/device',getKey:()=>new Uint8Array(16).buffer}:null;
   });
   const errors=[];
   const page=await context.newPage();
@@ -81,6 +81,7 @@ try{
   await cdp.send('ServiceWorker.enable');
   await page.goto(origin);
   await page.waitForSelector('#pairing');
+  assert.equal(await page.isVisible('#dashboard'),false);
   const worker=context.serviceWorkers()[0];
   await worker.evaluate(()=>{
     self.events=[];
@@ -99,6 +100,51 @@ try{
   await page.click('#pair');
   await page.click('#enable');
   await page.waitForSelector('#empty');
+  assert.equal(await page.getAttribute('#dashboard','href'),'petguard://dashboard');
+  const mobile=await context.newPage();
+  await mobile.addInitScript(()=>Object.defineProperty(navigator,'maxTouchPoints',{value:5}));
+  await mobile.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}));
+  await mobile.goto(origin);
+  await mobile.click('#dashboard');
+  await mobile.fill('#address','https://private.example/#unsafe');
+  await mobile.click('#vpn button');
+  assert.equal(await mobile.evaluate(()=>localStorage.getItem('dashboard')),null);
+  await mobile.fill('#address','https://private.example');
+  await mobile.click('#vpn button');
+  await mobile.reload();
+  await mobile.waitForSelector('#dashboard');
+  assert.equal(await mobile.getAttribute('#dashboard','href'),'https://private.example/');
+  await mobile.click('#options');
+  assert.equal(await mobile.getAttribute('#address','autocorrect'),'off');
+  await mobile.fill('#address','Studio.local');
+  await mobile.click('#vpn button');
+  await mobile.waitForSelector('#dashboard[href*="#"]');
+  assert.equal(await mobile.inputValue('#address'),'Studio.local');
+  await mobile.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{
+    writeText:async text=>{if(window.deny)throw Error('Denied');window.copied=text;}
+  }}));
+  await mobile.click('#homeCode summary');
+  const expected=(await mobile.innerText('#digits')).replace(' ','');
+  assert.equal(await mobile.evaluate(()=>window.copied),undefined);
+  assert.equal(await mobile.innerText('#copyStatus'),'Tap to copy');
+  await mobile.click('#digits');
+  assert.equal(await mobile.evaluate(()=>window.copied),expected);
+  assert.equal(await mobile.innerText('#copyStatus'),'Code copied');
+  await mobile.evaluate(()=>{window.copied='unchanged';});
+  await mobile.click('#homeCode summary');
+  await mobile.click('#homeCode summary');
+  assert.equal(await mobile.evaluate(()=>window.copied),'unchanged');
+  assert.equal(await mobile.innerText('#copyStatus'),'Tap to copy');
+  await mobile.evaluate(()=>{window.deny=true;});
+  await mobile.click('#digits');
+  assert.match(await mobile.innerText('#copyStatus'),/Copy unavailable/);
+  assert.match(await mobile.innerText('#digits'),/^\d{4} \d{4}$/);
+  const signed=await mobile.getAttribute('#dashboard','href');
+  assert.match(signed,/^https:\/\/studio\.local:9717\/#\d{13}\.[a-f0-9]{32}\.[a-f0-9]{64}$/);
+  const [stamp,nonce,proof]=signed.split('#')[1].split('.');
+  const {createHmac}=await import('node:crypto');
+  assert.equal(proof,createHmac('sha256',Buffer.alloc(16)).update(['petguard-lan-v1','https://studio.local:9717',stamp,nonce].join('\n')).digest('hex'));
+  await mobile.close();
   assert.equal(joins,1);
   const push=(id,kind,time=Date.now(),photo)=>cdp.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:JSON.stringify({id,kind,time,photo})});
   const count=async n=>{
@@ -173,9 +219,13 @@ try{
   await page.waitForSelector('#viewer[open] #photo');
   assert.ok(await page.evaluate(()=>document.querySelector('#viewer').scrollWidth<=innerWidth));
   assert.ok(await page.evaluate(async()=>{
-    const files=await (await caches.open('pet-guard-v3')).keys();
+    const files=await (await caches.open('pet-guard-v9')).keys();
     return files.length>0&&files.every(r=>!r.url.includes('/api/')&&!r.url.includes('?alert='));
   }));
+  await page.click('#closePhoto');
+  await push('down','outage');
+  await page.getByText('Monitoring unavailable',{exact:true}).waitFor();
+  assert.match(await worker.evaluate(()=>self.events.at(-1).body),/No live video/);
   assert.deepEqual(errors,[]);
   console.log('PASS install, pairing, push, duplicate suppression, badge, offline reload, expiry, tap with and without a window, encrypted photo, retry, read history and cache isolation.');
 }finally{

@@ -44,7 +44,11 @@ export class Activity {
     }
     for (const row of this.rows) {
       const file=row.photo?.file;
-      if (!file || this.album.has(file)) continue;
+      if (!file) continue;
+      if(this.album.has(file)){
+        row.photo=this.album.get(file).photo;
+        continue;
+      }
       if (!photoName.test(file) || !files.has(file)) { delete row.photo;continue; }
       const item={camera:row.camera,kind:row.kind,photo:row.photo};
       this.album.set(file,item);
@@ -100,6 +104,21 @@ export class Activity {
     });
     return this.pending;
   }
+  updateCat(camera,file,patch){
+    const task=this.pending.then(async()=>{
+      const item=this.album.get(file);
+      if(!item||item.camera!==camera||item.kind!=='cat')throw Error('Select a saved cat photo.');
+      const photo={...item.photo,...patch};
+      const dest=join(this.photos,file+'.json');
+      await writeFile(dest+'.tmp',JSON.stringify({...item,photo}),{mode:0o600});
+      await rename(dest+'.tmp',dest);
+      Object.assign(item.photo,patch);
+      this.photoVersion=randomUUID();
+      this.changed();
+    });
+    this.pending=task.catch(()=>{});
+    return task;
+  }
   gallery(camera,limit=50) {
     const items=Array.from(this.album.values()).filter(item=>item.camera===camera)
       .sort((a,b)=>b.photo.time-a.photo.time);
@@ -113,12 +132,20 @@ export class Activity {
       return this.album.get(file)===item?jpeg:null;
     } catch { return null; }
   }
-  async deletePhoto(camera,file) {
+  deletePhoto(camera,file) {
+    const task=this.pending.then(()=>this.removePhoto(camera,file));
+    this.pending=task.catch(()=>{});
+    return task.then(async removed=>{
+      if(removed)await this.flush();
+      return removed;
+    });
+  }
+  async removePhoto(camera,file) {
     const item=this.album.get(file);
     if (!photoName.test(file) || !item || item.camera!==camera) return false;
     const dest=join(this.photos,file);
     // Only the explicit, camera-scoped delete action unlinks an original.
-    for(const path of [dest,dest+'.json']) {
+    for(const path of [dest+'.mp4',dest,dest+'.json']) {
       try { await unlink(path); }
       catch (error) { if (error.code!=='ENOENT') throw Error('Could not delete the photo. Check disk access.'); }
     }
@@ -126,7 +153,6 @@ export class Activity {
     for(const row of this.rows) if(row.photo?.file===file) delete row.photo;
     this.photoVersion=randomUUID();
     this.changed();
-    await this.flush();
     return true;
   }
   list(camera) {

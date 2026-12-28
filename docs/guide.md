@@ -22,9 +22,9 @@ During dependency installation, npm may print a deprecation warning about `glob@
 | Motion | While armed on the Pro 5, the Mac compares 128 × 72 samples. Motion starts a 1.2-second burst of full checks on the first changed frame. Any detected subject keeps those checks running through confirmation and release. A quiet scene shows **0 fps** after startup. Fresh video keeps the connection alive and supplies the dashboard preview without sending periodic frames to Vision. Movement too subtle to pass the motion check can be missed. |
 | Detection | Apple Vision checks the full image for cats. A detection counts when its bottom centre lies inside a convex four-corner outline and confidence is at least 0.60. |
 | Entry | Two consecutive qualifying frames confirm a visit. If a cat is already present while you arm the preview, it may need to leave and return. |
-| Animal sounds | A hiss plays at entry. The first qualifying frame at least four seconds later requests three barks. There is no further escalation during the visit. |
-| Chirps | Levels 1–5 give one double chirp. At 6 or 7, the sequence starts at 5 and advances at eight-second intervals while the cat remains visible. The tested level is the ceiling. |
-| Exit | A missed cat detection or gap above 900 ms cancels the follow-up. Five seconds of observed absence clear the visit. An outage alone cannot confirm that a cat left. |
+| Animal sounds | A hiss plays at entry. The first qualifying frame at least four seconds later requests three barks. The hiss and three barks keep alternating every four seconds while the cat remains. |
+| Chirps | Levels 1–5 repeat a double chirp every eight seconds. At 6 or 7, the sequence starts at 5 and advances at eight-second intervals while the cat remains visible. Chirps continue at the tested ceiling. |
+| Exit | An absence or video gap above 900 ms pauses repeats until two fresh qualifying frames. Five seconds of observed absence clear the visit. An outage alone cannot confirm that a cat left. |
 | Speaker | The Pro 5 preloads the sounds and uses the existing call for playback. No microphone input or siren is requested. The activity log records software playback status. Listen to the physical speaker during setup. |
 
 ### Compare motion timing
@@ -57,7 +57,7 @@ Two matching frames start the first sound. Keep the hand still for the follow-up
 | The camera is silent | Check the camera speaker and volume in Arlo Secure. Close its live view. Return to Pet Guard and test each sound. A sent command alone cannot confirm the sound was audible. |
 | The first hand test worked, the second did not | Select a repeat mode. Lift your hand completely out of the outline and wait for the ready entry before replacing it. |
 | A cat is visible but no alert plays | Check the dot under its box, confidence, armed status, clear time and cooldown. A chair or counter edge can obscure the cat. Redraw the outline after moving the camera. |
-| The barks never play | Check Activity for a cancellation. A missed cat detection or video gap can cancel the second cue. |
+| The barks never play | Check Activity for a cancellation. An absence or video gap over 900 ms can pause the next cue. |
 | Photos are missing | Look in **Photos** even after the log expires. Confirm a sound was triggered, then check free disk space. Silent preview detections and manual speaker checks do not save images. |
 
 ## Storage and privacy
@@ -73,7 +73,7 @@ Everything below is relative to `~/Library/Application Support/Pet Guard/`. Do n
 | `ui-key`, `local-login`, `volume/` | Dashboard access key, local Scrypted credentials and plugin state. |
 | `runtime/` | Installed code, detector and dependencies. |
 
-**Clear activity log** affects the selected camera's timeline. **Delete photo** removes one saved image and its metadata after confirmation. It also requests deletion of the encrypted copy used by [Pet Guard Alerts](notifications.md). A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
+**Clear activity log** affects the selected camera's timeline. **Delete photo** removes one saved image, its visit video and metadata after confirmation. It also requests deletion of the encrypted copy used by [Pet Guard Alerts](notifications.md). A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
 
 ## Maintenance
 

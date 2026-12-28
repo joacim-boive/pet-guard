@@ -1,3 +1,4 @@
+import {failureKind} from './health.mjs';
 import {setTimeout as wait} from 'node:timers/promises';
 import {readFile} from 'node:fs/promises';
 import {pattern} from './guard.mjs';
@@ -28,6 +29,21 @@ class Signaling {
       video.playsInline=true;
       document.body.append(video);
       pc.ontrack=({track})=>{
+        if(track.kind==='audio'){
+          // Only the remote camera track. Never mix in the outgoing cue.
+          try {
+            const input=ctx.createMediaStreamSource(new MediaStream([track]));
+            const tap=ctx.createScriptProcessor(4096,1,1);
+            tap.onaudioprocess=e=>{
+              if(track.muted || track.readyState!=='live' || !window.recordAudio)return;
+              const pcm=Int16Array.from(e.inputBuffer.getChannelData(0),v=>32767*Math.max(-1,Math.min(1,v)));
+              window.receiveAudio(btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)))).catch(()=>{});
+            };
+            input.connect(tap);
+            tap.connect(ctx.destination);
+          } catch { /* Video remains usable without camera audio. */ }
+          return;
+        }
         if (track.kind!=='video') return;
         video.srcObject=new MediaStream([track]);
         video.play().catch(()=>{});
@@ -37,7 +53,20 @@ class Signaling {
       pc.onicecandidate=e=>{if(e.candidate)window.sendIce(e.candidate.toJSON());};
       const local=await pc.createOffer();
       await pc.setLocalDescription(local);
-      return local;
+      // Under load the bridge's offer deadline can expire before Chrome
+      // delivers its first candidate. Include it directly when available.
+      if(!pc.localDescription.sdp.includes('a=candidate:') && pc.iceGatheringState!=='complete'){
+        await new Promise(resolve=>{
+          const done=()=>{
+            clearTimeout(timer);
+            pc.removeEventListener('icecandidate',done);
+            resolve();
+          };
+          const timer=setTimeout(done,10000);
+          pc.addEventListener('icecandidate',done);
+        });
+      }
+      return pc.localDescription.toJSON();
     },JSON.parse(JSON.stringify(setup.configuration)));
   }
   async setRemoteDescription({sdp,type}) {
@@ -56,9 +85,16 @@ class Signaling {
 
 // Only request another frame once the previous JPEG has left the page.
 // The stream watchdog closes the page if fresh frames stop arriving.
-export async function grabFrame({fullRate=true,preview=false}={}) {
+export async function grabFrame({fullRate=true,preview=false,backpressure=false}={}) {
   const {video,pc}=window;
+  // Limit quiet-scene scans and cross-process calls. Motion bursts, tracking,
+  // preview setup and active speaker checks run at the camera's native rate.
+  if(!fullRate && window.motion?.until<=performance.now()){
+    const delay=110-(performance.now()-(window.lastScan??-Infinity));
+    if(delay>0)await new Promise(resolve=>setTimeout(resolve,delay));
+  }
   await new Promise(resolve=>video.requestVideoFrameCallback(resolve));
+  window.lastScan=performance.now();
   if (pc.connectionState==='failed'||pc.connectionState==='closed') throw Error('Video disconnected');
   if (pc.connectionState!=='connected'||video.readyState<2||!video.videoWidth) return null;
   // Run in the call page, before JPEG encoding, transfer and Vision. Compare
@@ -100,6 +136,8 @@ export async function grabFrame({fullRate=true,preview=false}={}) {
     if (idle && !preview) return {idle};
     if (!idle) scan.reference=pixels;
   }
+  // Never encode a frame that would immediately be discarded by Vision.
+  if(backpressure && !preview && !motionStart)return {skipped:true};
   const canvas=window.canvas??=document.createElement('canvas');
   const height=Math.round(960*video.videoHeight/video.videoWidth);
   if (canvas.width!==960) canvas.width=960;
@@ -157,29 +195,55 @@ export async function playInCall(control,page,level,signal,scheduled) {
   }
 }
 
-export function startCall(camera,onFrame,onFailure,capturePlan) {
-  let browser,page,control,closed=false;
+export function startCall(camera,onFrame,onFailure,capturePlan,onAudio=()=>{},onStats=()=>{}) {
+  let browser,page,control,statsTimer,measuring=false,closed=false;
+  async function measure(){
+    if(measuring||closed)return;
+    measuring=true;
+    try{
+      const data=await page.evaluate(async()=>{
+        const pc=window.pc;
+        const stats=await pc.getStats();
+        const video=[...stats.values()].find(s=>s.type==='inbound-rtp' && s.kind==='video');
+        return {state:pc.connectionState,bytes:video?.bytesReceived,frames:video?.framesDecoded,
+          loss:video?.packetsLost,jitter:Math.round((video?.jitter??0)*1000)};
+      });
+      if(!closed)onStats(data);
+    }catch{ /* The stream watchdog handles a closed or stalled browser. */ }
+    finally{measuring=false;}
+  }
   async function close(){
     if (closed) return;
     closed=true;
+    clearInterval(statsTimer);
     await Promise.allSettled([browser?.close(),control?.endSession()]);
   }
   async function start(){
     const {chromium}=await import('playwright-core');
     browser=await chromium.launch({channel:'chrome',headless:true,
-      args:['--autoplay-policy=no-user-gesture-required'],timeout:10000});
+      args:['--autoplay-policy=no-user-gesture-required'],timeout:45000});
     if (closed) return browser.close();
     page=await browser.newPage();
     if (closed) return;
+    await page.exposeFunction('receiveAudio',data=>{if(!closed)onAudio(Buffer.from(data,'base64'));});
+    await page.evaluate(enabled=>{window.recordAudio=enabled;},!!capturePlan().record);
     control=await camera.startRTCSignalingSession(new Signaling(page));
     if (closed) return control?.endSession();
     if (!control) throw Error('No Arlo call controls');
     await prepareSounds(page);
+    if(closed)return;
+    statsTimer=setInterval(measure,1000);
     while(!closed){
       const sample=await page.evaluate(grabFrame,capturePlan());
+      if(sample?.skipped)continue;
       if (sample&&!closed) onFrame(sample.jpeg && Buffer.from(sample.jpeg,'base64'),sample.idle,sample.motionStart);
     }
   }
-  start().catch(()=>{if(!closed)onFailure();});
+  start().catch(error=>{
+    if(closed)return;
+    // Never log signaling payloads or credentials.
+    console.error('Camera call failed',error.name,control?'stream':page?'signaling':browser?'page':'launch');
+    onFailure(failureKind(error,control?'Camera call failed':page?'Camera signaling failed':'Browser startup failed'));
+  });
   return {close,play:(...args)=>playInCall(control,page,...args)};
 }

@@ -139,3 +139,18 @@ test('one activity entry per transition and no exit inferred from a disconnect',
   assert.deepEqual(entries,[['cat','Cat in the zone'],['hand','Hand in view'],
     ['hand','Hand in the zone'],['hand','Hand no longer visible']]);
 });
+test('cat labels and timing survive concurrent writes and deletions stay final',async t=>{
+  const store=photoStore(t);
+  const row=store.add('1','cat','Visit','',{event:'visit'});
+  await store.capture(row,jpeg,[box],row.time);
+  const file=row.photo.file;
+  await assert.rejects(store.updateCat('2',file,{label:'cat2'}));
+  await Promise.all([store.updateCat('1',file,{label:'cat1'}),store.updateCat('1',file,{durationMs:5123})]);
+  await store.flush();
+  const saved=new Activity(store.path).gallery('1').items[0].photo;
+  assert.equal(saved.label,'cat1');
+  assert.equal(saved.durationMs,5123);
+  await store.deletePhoto('1',file);
+  await assert.rejects(store.updateCat('1',file,{label:'cat2'}));
+  assert.equal(new Activity(store.path).gallery('1').total,0);
+});

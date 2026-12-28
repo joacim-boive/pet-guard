@@ -2,7 +2,13 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pet Guard · Kitchen bench</title>
+<title>Pet Guard Dashboard</title>
+<meta name="apple-mobile-web-app-title" content="Pet Guard">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f6f6ef">
+<link rel="manifest" href="/manifest.webmanifest?v=3">
+<link rel="apple-touch-icon" sizes="180x180" type="image/png" href="https://pet-guard-alerts.vercel.app/dashboard-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="https://pet-guard-alerts.vercel.app/dashboard-192.png">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 <header>
@@ -11,6 +17,14 @@
 </header>
 <main>
   <div id="locked" hidden>Open <b>Open Pet Guard.command</b> on this Mac to access the controls.</div>
+  <form id="homeLogin" hidden>
+    <img src="/dashboard-180.png" width="70" height="70" alt="">
+    <h1>Connect Dashboard</h1>
+    <p>On home Wi-Fi, open Pet Guard Alerts and tap <b>Dashboard sign-in code</b>. Enter the eight digits here.</p>
+    <input aria-label="Dashboard sign-in code" id="homeDigits" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="0000 0000" maxlength="9" required>
+    <button>Sign in</button>
+    <p id="loginStatus" role="status"></p>
+  </form>
   <div id="panel" hidden>
     <div class="heading">
       <h1>Kitchen bench</h1>
@@ -20,6 +34,13 @@
         <button id="stop" hidden><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/></svg>Stop monitoring</button>
       </div>
     </div>
+    <details id="suspects">
+      <summary>The Usual Suspects <span id="reviewCount"></span></summary>
+      <div class="line"><h2>Hall of Shame</h2><button id="reviewCats" hidden>Review next photo</button></div>
+      <p id="catSummary" role="status"></p>
+      <div id="profiles"></div>
+      <small>Based on labelled photos saved on this Mac. Times are local. A queued sound does not confirm playback.</small>
+    </details>
     <section id="pushPanel" hidden aria-label="Push notifications">
       <div>
         <h2>Pet Guard alerts</h2>
@@ -68,6 +89,11 @@
           <div><span>Analysis rate</span><strong id="fps">—</strong></div>
         </div>
         <p id="measurement">Counts reflect the retained log. Timing runs from the first matching frame on this Mac to the first queued sound, excluding camera and speaker delay.</p>
+        <details id="videoHealth">
+          <summary>Camera diagnostics</summary>
+          <p id="videoStats"></p>
+          <small id="videoReason"></small>
+        </details>
         <div id="motionReadout" hidden>
           <strong id="motionStatus"></strong>
           <span id="motionStats"></span>
@@ -141,7 +167,7 @@
     </section>
   </div>
   <div role="alert" id="error" hidden></div>
-  <footer>Apple Vision on this Mac · Video travels through Arlo Cloud · Original photos stay on this Mac until you delete them</footer>
+  <footer>Apple Vision on this Mac · Video travels through Arlo Cloud · Photos and visit clips stay on this Mac until you delete them</footer>
 </main>
 <dialog id="photoViewer" aria-labelledby="photoTitle" aria-describedby="photoTime">
   <div class="photoHead line">
@@ -153,6 +179,14 @@
     <svg id="photoBoxes" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"></svg>
   </div>
   <p id="photoMessage" role="status">Loading photo…</p>
+  <section id="visitReview" hidden>
+    <strong>Visit summary</strong>
+    <p id="visitDetails"></p>
+    <small id="clipStatus"></small>
+    <button id="loadClip" hidden>Watch visit</button>
+    <video id="visitClip" controls playsinline hidden></video>
+  </section>
+  <div id="catTags" hidden></div>
   <div id="photoTools" class="line" hidden>
     <button id="photoOutline" aria-pressed="true">Hide outline</button>
     <button id="deletePhoto">Delete photo</button>

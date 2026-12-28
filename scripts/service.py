@@ -16,6 +16,7 @@ agents.mkdir(parents=True, exist_ok=True)
 node = runtime / "node_modules/node/bin/node"
 name = sys.argv[1]
 entry = {"scrypted": runtime / "node_modules/@scrypted/server/bin/scrypted-serve",
+         "lan": runtime / "lan.mjs",
          "monitor": runtime / "server.mjs"}[name]
 label = f"local.petguard.{name}"
 path = agents / f"{label}.plist"

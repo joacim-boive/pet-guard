@@ -166,6 +166,7 @@ export function dashboard(request,change) {
       generation++;
       camera=s.camera; rows=[];gallery=[];total=0;photoVersion=null;limit=50;pause(false);renderRows(true);
     }
+    photos.update(s);
     el('retention').textContent=s.photoError?'Photo storage error · Check disk access':
       s.storageError?'Log in memory only · Check disk access':
       filter==='photos'?'On this Mac · Kept until you delete them':'Activity · 48 hours on this Mac';

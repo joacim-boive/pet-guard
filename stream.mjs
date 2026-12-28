@@ -1,3 +1,4 @@
+import {VideoHealth} from './health.mjs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { performance } from 'node:perf_hooks';
@@ -23,15 +24,18 @@ export async function videoArgs(sdk, camera) {
 
 // Retain only the newest complete frame if inference falls behind the camera.
 export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=()=>true,
-    {idle=()=>{},wantsPreview=()=>false,motion=()=>{}}={}) {
+    {clips,idle=()=>{},wantsPreview=()=>false,motion=()=>{}}={}) {
   const ff = camera ? null : spawn('/opt/homebrew/bin/ffmpeg', ['-nostdin','-loglevel','error',...args,
     '-an','-vf','fps=4,scale=960:-2','-q:v','4','-f','mjpeg','pipe:1'], {stdio:['ignore','pipe','ignore']});
   const vision = spawn('./detect', [], {stdio:['pipe','pipe','ignore']});
+  const health=new VideoHealth();
   let pending, processing, stopped = false, buffer = Buffer.alloc(0);
-  let deadline = performance.now() + 25000;
-  const timer = setInterval(() => { if (performance.now() > deadline) lost(); }, 1000);
+  let deadline = performance.now() + (camera ? 65000 : 25000);
+  const timer = setInterval(() => { if (performance.now() > deadline) lost(health.report(performance.now()).issue || 'Video timeout'); }, 1000);
   const call = camera && startCall(camera,(jpeg,quiet,motionStart)=>{
     const time=performance.now();
+    health.received=time;
+    clips?.add(jpeg,false,time);
     if (quiet) {
       // A quiet stream must not mask a stuck detector or overtake a
       // positive result that is still in flight.
@@ -43,19 +47,23 @@ export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=
     pending={jpeg,time};
     send();
     if (motionStart) motion(time);
-  },lost,()=>({fullRate:fullRate(),preview:wantsPreview()}));
+  },lost,()=>({fullRate:fullRate(),backpressure:!!processing && !!pending,preview:wantsPreview() || !!clips && performance.now()-(clips.frames.at(-1)?.t??-Infinity)>=240,record:!!clips}),data=>clips?.add(data,true),
+    stats=>health.stats(stats,performance.now()));
+  close.health=()=>health.report(performance.now());
   if (call) close.play=call.play;
   function close() {
+    if(stopped)return;
+    clips?.close();
     stopped = true;
     clearInterval(timer);
     call?.close();
     ff?.kill('SIGKILL');
     vision.kill('SIGKILL');
   }
-  function lost() {
+  function lost(reason) {
     if (stopped) return;
     close();
-    failed();
+    failed(typeof reason==='string'?reason:'Video process stopped');
   }
   for (const child of [ff,vision].filter(Boolean)) {
     child.once('error',lost);
@@ -66,6 +74,7 @@ export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=
   function send() {
     if (!pending || processing || stopped) return;
     processing = pending;
+    health.processing=performance.now();
     pending = null;
     const size = Buffer.alloc(4);
     processing.handTest=handTest();
@@ -79,6 +88,8 @@ export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=
       const end = buffer.indexOf('\xff\xd9',0,'latin1');
       if (end < 0) break;
       pending = {jpeg:buffer.subarray(0,end+2), time:performance.now()};
+      health.received=pending.time;
+      clips?.add(pending.jpeg,false,pending.time);
       buffer = buffer.subarray(end+2);
     }
     if (buffer.length > 8000000) return lost();
@@ -89,10 +100,13 @@ export function stream(args, frame, failed, camera, handTest=()=>null, fullRate=
     let cats;
     try { cats = JSON.parse(line); } catch { return lost(); }
     if (!Array.isArray(cats) || !processing) return lost();
+    health.analysis=Math.round(performance.now()-health.processing);
+    health.processing=undefined;
     if (performance.now() - processing.time < 1000) {
       deadline = performance.now() + 8000;
       frame(processing.jpeg,cats,processing.time,processing.handTest);
     }
+    else health.dropped++;
     processing = null;
     send();
   });

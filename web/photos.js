@@ -50,7 +50,7 @@ export function createPhotos(request,remove) {
   el('closePhoto').onclick=()=>dialog.close();
   el('deletePhoto').onclick=async()=>{
     const file=selected;
-    if (!file || !confirm('Permanently delete this alert photo from Pet Guard? The activity entry will remain.')) return;
+    if (!file || !confirm('Permanently delete this alert photo and any linked visit video from Pet Guard? The activity entry will remain.')) return;
     el('deletePhoto').disabled=true;
     try {
       await remove(file);
@@ -62,7 +62,54 @@ export function createPhotos(request,remove) {
       }
     } finally { el('deletePhoto').disabled=false; }
   };
+  const player=el('visitClip'),watch=el('loadClip'),clipStatus=el('clipStatus');
+  function resetClip(){
+    player.pause();
+    if(player.src) URL.revokeObjectURL(player.src);
+    player.removeAttribute('src');
+    player.load();
+    player.hidden=true;
+    el('visitReview').hidden=true;
+  }
+  watch.onclick=async()=>{
+    const file=selected;
+    watch.disabled=true;
+    try {
+      const blob=await (await request('/clip/'+encodeURIComponent(file))).blob();
+      if(selected!==file)return;
+      player.src=URL.createObjectURL(blob);
+      player.hidden=false;
+      watch.hidden=true;
+      player.scrollIntoView({block:'nearest'});
+      await player.play();
+    } catch {
+      if(selected===file)clipStatus.textContent='Unable to start video. Try the playback controls or reopen this visit.';
+    } finally { watch.disabled=false; }
+  };
+  function renderVisit(photo){
+    if(!photo.results)return;
+    el('visitReview').hidden=false;
+    const seconds=ms=>(ms/1000).toFixed(1)+' s';
+    const counts=new Map();
+    for(const result of photo.results){
+      const label=result.name+' '+result.state;
+      counts.set(label,(counts.get(label)||0)+1);
+    }
+    const sounds=[...counts].map(([label,n])=>n===1?label:label+' × '+n).join(' · ') ||
+      (photo.cooldown?'Sound cooldown active':'No sound sent');
+    const span=Number.isFinite(photo.spanMs)?'First to last detection '+seconds(photo.spanMs)+
+      (photo.durationMs==null?' (tracking gaps)':''):'Awaiting final timing';
+    const next=photo.interrupted?'Monitoring interrupted':photo.nextVisitMs!=null?
+      'Next cat visit after '+seconds(photo.nextVisitMs)+' (identity unconfirmed)':
+      photo.spanMs!=null?'No later visit recorded yet':'';
+    el('visitDetails').textContent=[sounds,span,next,'Sent means playback finished on the Mac. Speaker output is unverified.'].filter(Boolean).join('\n');
+    const clip=photo.clip;
+    watch.hidden=!clip?.seconds || !player.hidden;
+    clipStatus.textContent=clip?.seconds?clip.seconds+' s · '+(clip.audio?'Camera audio track':'Video only')+
+      (clip.partial?' · Interrupted':''):clip?.failed?'Recording unavailable':'Recording or processing…';
+  }
   dialog.onclose=()=>{
+    resetClip();
     selected=null;
     original.removeAttribute('src');
     el('savePhoto').removeAttribute('href');
@@ -70,7 +117,10 @@ export function createPhotos(request,remove) {
     url=null;
   };
   async function open(photo,kind) {
+    if(url) URL.revokeObjectURL(url);
+    resetClip();
     selected=photo.file;
+    tags.hidden=true;
     el('photoTitle').textContent=(kind==='hand'?'Hand':'Cat')+' alert · '+el('cameraName').textContent;
     original.alt='Worktop at the moment of the '+kind+' alert';
     el('photoTime').textContent=stamp(photo.time,true)+' · Local time';
@@ -92,6 +142,7 @@ export function createPhotos(request,remove) {
         return rect;
       }));
       showBoxes(true);
+      if(kind==='cat') renderTags();
       el('savePhoto').href=url;
       el('savePhoto').download=filename(photo.time,kind);
       el('photoMessage').hidden=true;
@@ -107,7 +158,7 @@ export function createPhotos(request,remove) {
     const frame=document.createElement('span'),label=document.createElement('span');
     const date=document.createElement('small');
     date.textContent=stamp(photo.time);
-    label.append('View photo',date);
+    label.append(names.get(photo.label)||(photo.results?'Review visit':'View photo'),date);
     frame.setAttribute('aria-hidden','true');
     button.append(frame,label);
     button.onclick=()=>open(photo,kind);
@@ -133,7 +184,105 @@ export function createPhotos(request,remove) {
     observer.disconnect();
     const available=new Set(rows.map(row=>row.photo?.file));
     for (const file of thumbs.keys()) if (!available.has(file)) thumbs.delete(file);
-    if(selected && !available.has(selected)) dialog.close();
+    if(selected && !available.has(selected) && !album.has(selected)) dialog.close();
   }
-  return {preview,sync};
+  const tags=el('catTags'),profiles=el('profiles'),review=el('reviewCats');
+  let album=new Map(),names=new Map(),version,camera,loading=false,retry=0;
+  function node(tag,text){
+    const n=document.createElement(tag);
+    n.textContent=text;
+    return n;
+  }
+  function renderTags(){
+    const photo=album.get(selected);
+    if(!photo) return;
+    renderVisit(photo);
+    tags.hidden=false;
+    const status=node('strong',names.get(photo.label)||'Who was it?');
+    status.setAttribute('role','status');
+    tags.replaceChildren(status);
+    for(const [label,name] of [...names,['','Clear']]){
+      if(!label&&!photo.label) continue;
+      const button=node('button',name);
+      button.setAttribute('aria-pressed',String(label===photo.label));
+      button.onclick=async()=>{
+        for(const b of tags.querySelectorAll('button')) b.disabled=true;
+        try{
+          await request('/change',{action:'tagCat',id:camera,file:photo.file,label});
+          if(selected===photo.file){
+            photo.label=label;
+            renderTags();
+          }
+        }catch{
+          status.textContent='Could not save. Try again.';
+          for(const b of tags.querySelectorAll('button')) b.disabled=false;
+        }
+      };
+      tags.append(button);
+    }
+  }
+  function renderCats(data){
+    album=new Map(data.photos.map(p=>[p.file,p]));
+    names=new Map([...data.profiles.map(p=>[p.id,p.name]),['unknown','Unknown'],['other','Not a cat']]);
+    if(selected && !tags.hidden && !album.has(selected)) dialog.close();
+    if(selected && !el('photoTools').hidden) renderTags();
+    const pending=data.photos.filter(p=>!p.label);
+    el('reviewCount').textContent=pending.length?pending.length+' to review':'All caught up';
+    review.hidden=!pending.length;
+    review.onclick=()=>open(pending[0],'cat');
+    const cards=data.profiles.map(p=>({...p,visits:data.photos.filter(v=>v.label===p.id)}))
+      .sort((a,b)=>b.visits.length-a.visits.length);
+    const total=cards.reduce((sum,c)=>sum+c.visits.length,0);
+    el('catSummary').textContent=total+' confirmed · '+data.photos.filter(p=>p.label==='unknown').length+
+      ' unknown · '+data.photos.filter(p=>p.label==='other').length+' marked as not a cat';
+    profiles.replaceChildren();
+    const week=7*86400000,now=Date.now();
+    for(const {name,description,visits} of cards){
+      const card=node('article',''),count=visits.length;
+      card.append(node('h3',name),node('small',description),node('strong',count+(count===1?' visit':' visits')));
+      if(count){
+        const hours=Array(24).fill(0);
+        let gap=0,recent=0,prior=0;
+        visits.forEach(({time},i)=>{
+          hours[new Date(time).getHours()]++;
+          if(i) gap=Math.max(gap,visits[i-1].time-time);
+          if(now-time<week) recent++;
+          else if(now-time<2*week) prior++;
+        });
+        card.append(node('p',recent+' in 7 days · '+prior+' previous week'));
+        if(Math.max(...hours)>1) card.append(node('p','Peak hour '+pad(hours.indexOf(Math.max(...hours)))+':00'));
+        if(count>1) card.append(node('p','Longest gap '+(gap/3600000).toFixed(1)+' h'));
+        const timed=visits.filter(v=>Number.isFinite(v.durationMs));
+        if(timed.length) card.append(node('p','Mean time seen '+(timed.reduce((n,v)=>n+v.durationMs,0)/timed.length/1000).toFixed(1)+' s'));
+        const hiss=visits.filter(v=>v.cues?.includes('hiss'));
+        if(hiss.length) card.append(node('p','Barks queued after '+hiss.filter(v=>v.cues.includes('bark')).length+' of '+hiss.length+' hisses'));
+        const last=node('button','Latest · '+stamp(visits[0].time));
+        last.onclick=()=>open(visits[0],'cat');
+        card.append(last);
+      }else card.append(node('p','Tag a photo to start.'));
+      profiles.append(card);
+    }
+  }
+  async function update(s){
+    if(camera!==s.camera){
+      camera=s.camera;
+      version=null;
+      album.clear();
+      profiles.replaceChildren();
+      review.hidden=true;
+      if(dialog.open) dialog.close();
+    }
+    if(!camera||loading||version===s.photoVersion||Date.now()<retry) return;
+    loading=true;
+    try{
+      const data=await (await request('/cats')).json();
+      if(data.camera!==camera) return;
+      renderCats(data);
+      version=data.version;
+    }catch{
+      retry=Date.now()+5000;
+      el('catSummary').textContent='Could not load profiles. Retrying…';
+    }finally{loading=false;}
+  }
+  return {preview,sync,update};
 }

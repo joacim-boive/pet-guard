@@ -58,6 +58,9 @@ try {
   assert.equal(await sample(30500,null,false,true),false);
   await sampler.evaluate(()=>{window.pc.connectionState='connecting';});
   assert.equal(await sampler.evaluate(grabFrame,{fullRate:false}),null);
+  await sampler.evaluate(()=>{window.pc.connectionState='connected';});
+  assert.deepEqual(await sampler.evaluate(grabFrame,{fullRate:true,backpressure:true}),{skipped:true});
+  assert.ok((await sampler.evaluate(grabFrame,{fullRate:true,backpressure:true,preview:true})).jpeg);
   await sampler.close();
   console.log('PASS idle sampling, immediate motion, stationary confirmation and full-rate follow-up');
   const page=await browser.newPage();

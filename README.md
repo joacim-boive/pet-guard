@@ -2,7 +2,7 @@
   <img src="docs/images/pet-guard.svg" width="82" height="82" alt="">
 </p>
 <h1 align="center">Pet Guard for Mac</h1>
-<p align="center"><strong>Version 1.0.0</strong></p>
+<p align="center"><strong>Version 1.1.0</strong> · <a href="CHANGELOG.md">Changelog</a></p>
 <p align="center">
   <strong>Know who jumped on the kitchen counter, when it happened, and whether they stayed.</strong>
 </p>
@@ -21,7 +21,7 @@ Pet Guard watches a part of your kitchen through an **Arlo Pro 5**. Draw the wor
 
 While armed, the Pro 5 stream uses a small motion check on the Mac. A change sends the same frame to Apple Vision. Checks continue at full speed while the subject stays visible, even when it stops moving. **0 fps** on a quiet counter means Vision is idle. The camera stays connected and the preview keeps updating.
 
-With the animal sounds selected, the camera **hisses once**. If the cat is still there four seconds later, it **barks three times**. If the cat leaves, the barks are cancelled. You can also choose a short chirp.
+While the cat stays on the worktop, the camera alternates **one hiss** and **three barks** every four seconds. The chirp option repeats every eight seconds up to the tested level.
 
 > The screenshots show the real dashboard running against a generated kitchen scene and a simulated speaker. The times are examples. No household footage is included.
 
@@ -73,6 +73,20 @@ open "$HOME/Applications/Pet Guard/Open Pet Guard.command"
 ```
 
 To reopen the dashboard later, press **⌘⇧G** in Finder, enter `~/Applications/Pet Guard/` and double-click **Open Pet Guard.command**. The launcher signs you in locally. After a dashboard update, press **⌘R** to refresh an open tab.
+
+The paired Mac alerts app also has an **Open dashboard** link. The installer registers a local helper for `petguard://dashboard`. For an existing installation, run `scripts/dashboard-link.sh` once. The helper opens the same local launcher. Your dashboard key stays on the Mac.
+
+For optional home Wi-Fi access, run `scripts/install-lan.sh` on a Mac with a private IPv4 address and a /24 home subnet. This installs a separate local HTTPS gateway on port 9717. Reserve the Mac’s address on your router. Rerun the script after an address change or when the 180-day certificate expires. The Mac dashboard itself remains on loopback.
+
+On the paired iPhone, choose **Set up home dashboard**, enter the Mac’s local hostname (for example `studio.local`), save and tap **Open dashboard**. Check the self-signed certificate fingerprint against the installer output before trusting it. The signed link works for two minutes. In Safari, use Share → Add to Home Screen to install Pet Guard. The dashboard loads its public icon from the Pet Guard Alerts site. If Dashboard asks for a code, open **Dashboard sign-in code** in the paired Alerts app and tap the digits to copy them. Paste the code into Dashboard. A secure, HTTP-only cookie remembers sign-in for 30 days. The dashboard needs a live connection to the Mac and does not cache camera footage for offline use. Treat links as private. Removing the device under Notifications revokes access. All paired devices on the subnet can access full camera controls. Never forward either port to the internet.
+
+### The Usual Suspects
+
+Open **The Usual Suspects → Review next photo** or choose a saved cat photo under **Photos**. Select a name, **Unknown** or **Not a cat**. Reopen any photo to correct or clear its label. Hand tests are excluded. The Hall of Shame ranks cats by confirmed visits in saved photos. Deleting a photo removes its contribution. Clearing the activity log leaves labels intact.
+
+To customise the four profiles, put a JSON array of objects with unique IDs `cat1` through `cat4`, a `name` and a `description` in `~/Library/Application Support/Pet Guard/cats.json` before starting the monitor. Keep IDs stable when renaming cats.
+
+Visit duration measures the first to last positive detection and excludes the five seconds spent checking for departure. Interrupted or older visits may have no duration. The longest gap is between saved, labelled visits. Sound counts record queued cues and cannot establish why a cat left.
 
 **Keep the Mac awake, online and signed in.** Scrypted connects to Arlo, and Pet Guard watches the video for cats and hands. Both services start at login and macOS restarts them if they exit. You can close both browser tabs and let the display sleep.
 
@@ -144,12 +158,26 @@ Video travels through Arlo Cloud. Detection runs on your Mac, and the dashboard 
 
 ## How it works
 
-The monitor checks the newest frame available. Two consecutive detections at **60% confidence** or higher confirm a visit. Five seconds of observed absence reset the worktop. New cat sounds are at least 30 seconds apart. Push notifications follow confirmed visits, including visits during the sound cooldown.
+The monitor checks the newest frame available. Two consecutive detections at **60% confidence** or higher confirm a visit. Five seconds of observed absence reset the worktop. New visit sound sequences start at least 30 seconds apart. Push notifications follow confirmed visits, including visits during the sound cooldown.
 
-A missing cat detection or a gap longer than 900 ms cancels a pending escalation. The dashboard's hiss timing starts with the first matching frame received by the Mac and ends when browser audio is queued. Camera transport and physical speaker latency are outside that measurement.
+An absence or video gap longer than 900 ms cancels a pending escalation. The dashboard's hiss timing starts with the first matching frame received by the Mac and ends when browser audio is queued. Camera transport and physical speaker latency are outside that measurement.
 
 [Detection rules and troubleshooting](docs/guide.md#detection-and-sound) · [Updating and stopping services](docs/guide.md#maintenance) · [Tests without a camera](docs/guide.md#testing)
 
 ## License
 
 [MIT](LICENSE) © 2026 Joacim Boive. Pet Guard is an independent project. Arlo, Apple and Scrypted are separate projects or products with their own terms.
+
+### Review a cat visit
+
+Open a new cat photo and choose **Watch visit**. While armed, Pet Guard buffers up to five seconds locally and saves about 30 more seconds at 4 fps per confirmed visit, including cooldown visits. A stop or disconnect can shorten a clip. The integrated Arlo call includes incoming camera audio when available. RTSP fallback clips are silent. No Mac microphone is used. Recordings may capture private conversations. Clips stay beside the photo on this Mac until you delete the photo. They are never sent with notifications.
+
+An ordinary departure lets the initial hiss finish. A missed detection pauses follow-ups for up to 900 ms. Only a fresh positive frame can start a follow-up. Stops and outages can interrupt playback. Sent means the Mac completed playback, without proof of audible output. The summary shows the interval between first and last sightings, including possible gaps. A later confirmed visit may be a different cat.
+
+### Stream recovery and outage notifications
+
+Open **Camera diagnostics** for the most recent WebRTC packet, decoded frame and delivered frame ages, detector timing, late results, jitter, packet loss and retry status. WebRTC samples refresh once per second. An incoming video gap can originate at the camera or in transport. Detector timing reflects the latest completed analysis. Quiet scenes can show zero analyses per second while video is live.
+
+The integrated camera call is refreshed after 29 minutes at the next quiet opportunity. A single camera session is closed before the replacement is opened, so there is a short gap. Cat visits, recording, tests and motion comparisons defer this refresh. Retries wait 8–20 seconds for a busy camera and 2–15 seconds for other interruptions. Quiet checks are spaced at least 110 ms apart. Motion bursts and active tracking use the native frame cadence. The monitor can skip redundant JPEG conversions while the detector is busy.
+
+Open the installed **Pet Guard Alerts** app online to pick up the notification update. A running, armed monitor requests one **Monitoring unavailable** notification after 60 seconds without fresh video, including time spent reconnecting. The warning contains no photo. Ten seconds of healthy video reset the alert. Stop monitoring to disarm it. Delivery requires a working Mac, push connection and notifications enabled on the receiving device. The monitor cannot report its own power loss or a complete network outage while offline.
