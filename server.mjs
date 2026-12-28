@@ -35,7 +35,7 @@ function captureAlert(row,jpeg,detections){
   // when the camera speaker is busy or a previous visit is in cooldown.
   const id=randomUUID();
   activity.capture(row,jpeg,detections,latest,id);
-  alerts.notify(row.kind,row.time,id,jpeg);
+  alerts.notify(row.kind,row.time,id,jpeg,!!job?.clips);
   return id+".jpg";
 }
 setInterval(()=>activity.prune(),60000).unref();

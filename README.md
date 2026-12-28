@@ -124,6 +124,8 @@ With **Soft hand tones** off, hand tests use the animal sounds.
 
 While armed, hold a flat, spread hand in the outline for 12 seconds to test the repeating sequence. A hiss and three barks alternate every four seconds, or you hear a quiet double tone each time with soft tones enabled. Lift your hand to stop repeats. Wait for **Hand trigger ready** before starting again. Real cats take priority.
 
+Open a cat or armed hand alert in Pet Guard Alerts and choose **Watch video** beneath the photo. The paired dashboard opens the matching recording and waits if it is still processing. On a phone, set up the home dashboard and connect to the home network. Videos stay on the Mac. Sample notifications and disarmed previews are photo only.
+
 Each confirmed hand placement sends one hand notification and saves a photo, a test summary and a local recording with camera audio when available. Choose **Photos → Review hand test → Watch visit** after the 30-second recording finishes. Hand tests do not affect cat counts, profiles, cooldowns or return times. The disarmed preview remains a short two-stage speaker test without video recording.
 
 | Try this | What you should see or hear |

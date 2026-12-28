@@ -66,6 +66,7 @@ async function signLink(url){
       el('digits').textContent=digits.slice(0,4)+' '+digits.slice(4);
       el('homeCode').hidden=false;
       link.href=url+'#'+time+'.'+nonce+'.'+proof;
+      updateVideoLink();
       link.textContent='Open dashboard ↗';
     }
   }catch{message('Could not sign in. Reopen Pet Guard to try again.');}
@@ -94,6 +95,7 @@ function renderSettings(){
     link.href='#vpn';
     link.onclick=e=>{e.preventDefault();setup(true);el('address').focus();};
   }
+  updateVideoLink();
   el('options').hidden=!enabled;
   el('hero').hidden=!!enabled;
   el('lead').textContent=enabled?'Cat and hand notifications are enabled on this device. To pair again, request a new code.':'Get a notification when Pet Guard spots a cat or a spread hand on the bench.';
@@ -168,7 +170,32 @@ el('disconnect').onclick=async()=>{
 const viewer=el('viewer'),image=el('photo');
 let currentPhoto,photoRequest,photoURL,expiryTimer,lastOpen;
 let linkedId=new URL(location.href).searchParams.get('alert');
+function hasVideo(row){
+  return row?.video!==false && ['cat','hand'].includes(row?.kind) && /^[a-f0-9-]{36}$/.test(row.id) && Number.isSafeInteger(row.time);
+}
+function updateVideoLink(){
+  const link=el('watchVideo'),dashboard=el('dashboard');
+  const row=currentPhoto;
+  link.removeAttribute('href');
+  el('videoAction').hidden=!hasVideo(row);
+  if(!hasVideo(row))return;
+  const visit=row.id+'.'+row.time;
+  const configured=mac||dashboardURL(localStorage.getItem('dashboard'));
+  link.onclick=null;
+  if(!configured){
+    link.href='#vpn';
+    link.textContent='Set up video access';
+    link.onclick=e=>{e.preventDefault();viewer.close();setup(true);el('address').focus();};
+  }else if(!dashboard.hidden && dashboard.hasAttribute('href')){
+    link.href=mac?'petguard://dashboard/'+visit:dashboard.href+(dashboard.hash?'':'#')+'&visit='+visit;
+    link.textContent='Watch video ↗';
+  }else link.textContent='Preparing video link…';
+  el('videoHint').textContent=mac?'Opens on this Mac.':'Videos stay on your Mac. Connect to your home network. New recordings take about 30 seconds.';
+}
 function clearPhoto(){
+  currentPhoto=null;
+  el('videoAction').hidden=true;
+  el('watchVideo').removeAttribute('href');
   clearTimeout(expiryTimer);
   photoRequest?.abort();
   image.hidden=true;
@@ -204,6 +231,7 @@ async function loadPhoto({id,photo,time},signal){
 async function showPhoto(row){
   clearPhoto();
   currentPhoto=row;
+  updateVideoLink();
   photoRequest=new AbortController();
   const {signal}=photoRequest;
   const title=row.kind==='test'?'Sample photo':titles[row.kind];
@@ -242,12 +270,12 @@ function render({rows,count,error}){
   list.replaceChildren(...rows.map(row=>{
     const button=document.createElement('button'),title=document.createElement('strong'),when=document.createElement('time');
     button.dataset.id=row.id;
-    button.className=(row.read?'read':'new')+(row.photo?' withPhoto':'');
+    button.className=(row.read?'read':'new')+(row.photo?' withPhoto':'')+(row.photo&&hasVideo(row)?' withVideo':'');
     title.textContent=titles[row.kind];
     when.dateTime=new Date(row.time).toISOString();
     when.textContent=new Date(row.time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
     button.append(title,when);
-    button.setAttribute('aria-label',[title.textContent,when.textContent,row.photo?'View photo':row.read?'Read':'Mark as read'].join(', '));
+    button.setAttribute('aria-label',[title.textContent,when.textContent,row.photo?(hasVideo(row)?'View photo and video':'View photo'):row.read?'Read':'Mark as read'].join(', '));
     button.disabled=row.read&&!row.photo;
     button.onclick=()=>{
       if(!row.read)refresh(row.id);

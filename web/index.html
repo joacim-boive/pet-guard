@@ -193,4 +193,10 @@
     <a id="savePhoto" download>Save photo</a>
   </div>
 </dialog>
+<dialog id="alertVideo" aria-labelledby="videoTitle">
+  <form method="dialog" class="line"><strong id="videoTitle">Alert video</strong><button>Done</button></form>
+  <p id="videoProgress" role="status"></p>
+  <video id="alertPlayer" controls playsinline hidden></video>
+  <button id="retryVideo" hidden>Try again</button>
+</dialog>
 </html>

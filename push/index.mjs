@@ -130,10 +130,10 @@ export class AlertSender {
     this.message='';
     this.log('Device removed',old.label);
   }
-  notify(kind,time,id=randomUUID(),jpeg){
+  notify(kind,time,id=randomUUID(),jpeg,video){
     if(!this.config?.devices.length)return;
     // Do all network and payload work after the realtime camera callback.
-    setImmediate(()=>this.sendAlert({id,kind,time},jpeg).catch(()=>this.log('Push delivery failed','Check notification settings.')));
+    setImmediate(()=>this.sendAlert({id,kind,time,video},jpeg).catch(()=>this.log('Push delivery failed','Check notification settings.')));
   }
   async photoRequest(action,id,bytes){
     const {origin,secret}=this.config;

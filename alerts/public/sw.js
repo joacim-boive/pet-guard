@@ -1,4 +1,4 @@
-const shell='pet-guard-v9';
+const shell='pet-guard-v10';
 const assets=['/','/app.js','/style.css','/manifest.webmanifest','/icon.svg','/icon-180.png','/icon-192.png','/icon-512.png','/maskable.png'];
 const titles={cat:'Cat on the bench',hand:'Hand detected',test:'Test notification',outage:'Monitoring unavailable'};
 // Only an opaque event ID goes into the link. Permission and key stay in IndexedDB.
@@ -85,7 +85,7 @@ async function update({add,mark,port,open,ack}){
   if(fresh){
     const stamp=new Date(add.time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
     await self.registration.showNotification(titles[add.kind],{
-      body:(add.kind==='outage'?'No live video for a minute. Pet Guard is reconnecting.':add.photo?'Tap to view photo':add.kind==='test'?'Pet Guard is connected':'Kitchen bench')+' · '+stamp,
+      body:(add.kind==='outage'?'No live video for a minute. Pet Guard is reconnecting.':add.photo?(add.kind==='test'||add.video===false?'Tap to view photo':'Tap for photo and video'):add.kind==='test'?'Pet Guard is connected':'Kitchen bench')+' · '+stamp,
       timestamp:add.time,icon:'/icon-192.png',tag:add.id,data:{id:add.id},
       ...(add.photo?{navigate:alertURL(add.id)}:{})
     });
@@ -113,9 +113,9 @@ self.addEventListener('message',event=>{
   event.waitUntil(queue({mark:event.data.mark,ack:event.data.ack,port:event.ports[0]}));
 });
 self.addEventListener('push',event=>{
-  const {id,kind,time,photo}=event.data.json();
+  const {id,kind,time,photo,video}=event.data.json();
   if(!Object.hasOwn(titles,kind)||typeof id!=='string'||!Number.isFinite(time))return;
-  event.waitUntil(queue({add:{id,kind,time,photo,read:false}}));
+  event.waitUntil(queue({add:{id,kind,time,photo,video,read:false}}));
 });
 self.addEventListener('notificationclick',event=>{
   // Browsers with native notification navigation can skip this event.

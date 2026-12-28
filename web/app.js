@@ -2,7 +2,10 @@ import {dashboard} from './dashboard.js';
 const el = id => document.getElementById(id);
 const updateDashboard=dashboard(request,change);
 if (location.hash) {
-  sessionStorage.setItem('key', location.hash.slice(1));
+  const [credential,visit]=location.hash.slice(1).split('&visit=');
+  if(credential)sessionStorage.setItem('key',credential);
+  if(visit && /^[a-f0-9-]{36}\.\d{13}$/.test(visit))sessionStorage.setItem('visit',visit);
+  else sessionStorage.removeItem('visit');
   history.replaceState(null,'','/');
 }
 const remote=location.port==='9717' && location.protocol==='https:';
@@ -260,6 +263,51 @@ function render() {
   el('help').textContent=s.handDebug?'Ending hand debugging keeps cat alerts on. Stop monitoring turns both off.':s.armed?'Sounds repeat while the cat stays in the zone. Five clear seconds end the visit. New sound sequences have a 30-second cooldown.':animals?'Test both sounds and save the outline before arming.':'Choose a camera, save the outline and test the speaker to arm.';
   draw();
 }
+// Consume the visit only after dashboard authentication, including a code login.
+function openAlertVideo(visit){
+  const [id,time]=visit.split('.');
+  const dialog=el('alertVideo'),player=el('alertPlayer'),status=el('videoProgress'),retry=el('retryVideo');
+  const deadline=Math.min(Date.now()+90000,Number(time)+90000);
+  let timer,url;
+  el('videoTitle').textContent='Alert video · '+new Date(Number(time)).toLocaleTimeString();
+  dialog.showModal();
+  dialog.onclose=()=>{
+    clearTimeout(timer);
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    if(url)URL.revokeObjectURL(url);
+  };
+  async function load(){
+    retry.hidden=true;
+    status.textContent='Opening video…';
+    try{
+      const response=await fetch('/clip/'+id+'.jpg',{headers:key?{Authorization:'Bearer '+key}:{},signal:AbortSignal.timeout(30000)});
+      if(!dialog.open)return;
+      if(response.status===404 && Date.now()<deadline){
+        status.textContent='Recording or processing… The video will appear here when ready.';
+        timer=setTimeout(load,2500);
+        return;
+      }
+      if(!response.ok){
+        status.textContent=response.status===404?'Video unavailable. It may have been deleted or no recording was saved.':'Reopen this alert to sign in again.';
+        retry.hidden=false;
+        return;
+      }
+      const blob=await response.blob();
+      if(!dialog.open)return;
+      player.src=url=URL.createObjectURL(blob);
+      player.hidden=false;
+      status.textContent='';
+      try{await player.play();}catch{status.textContent='Tap play to watch.';}
+    }catch{
+      status.textContent='Could not load the video. Check your home connection.';
+      retry.hidden=false;
+    }
+  }
+  retry.onclick=load;
+  load();
+}
 async function refresh() {
   const version=++refreshVersion;
   const next=await (await request('/state')).json();
@@ -269,6 +317,11 @@ async function refresh() {
     bitmap?.close(); bitmap=null; stamp=null;
   }
   state=next;
+  const visit=sessionStorage.getItem('visit');
+  if(visit){
+    sessionStorage.removeItem('visit');
+    openAlertVideo(visit);
+  }
   el('panel').hidden=false;
   if (next.live && stamp!==next.latest) {
     const response=await request('/frame');

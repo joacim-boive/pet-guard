@@ -56,6 +56,12 @@ try{
   await page.click('#photos');
   await page.getByText('Review hand test',{exact:false}).first().click();
   await page.waitForSelector('#visitReview');
+  const file=(await page.evaluate(async()=> (await (await fetch('/photos',{headers:{authorization:'Bearer test-key'}})).json()).items[0].photo.file));
+  const linked=await browser.newPage({viewport:{width:393,height:852}});
+  await linked.goto('http://127.0.0.1:19717/#test-key&visit='+file.slice(0,-4)+'.'+Date.now());
+  await linked.getByText('Recording or processing…',{exact:false}).first().waitFor();
+  assert.ok(!linked.url().includes('#'));
+  await page.bringToFront();
   assert.equal(await page.isVisible('#catTags'),false);
   await page.waitForFunction(()=>document.querySelector('#visitDetails').textContent.includes('Hiss sent × 2'));
   child.send([]);
@@ -66,6 +72,12 @@ try{
   await page.waitForFunction(()=>document.querySelector('#visitClip').currentTime>0);
   assert.ok(await page.locator('#visitClip').evaluate(v=>v.duration>=34&&v.duration<=36));
   await page.click('#closePhoto');
+  await linked.bringToFront();
+  await linked.waitForSelector('#alertPlayer[src]');
+  assert.equal(await linked.isVisible('#alertVideo'),true);
+  await linked.click('#alertVideo button');
+  await linked.waitForFunction(()=>!document.querySelector('#alertPlayer').hasAttribute('src'));
+  await linked.close();
   assert.equal(await page.locator('.photoPreview').count(),1);
   assert.equal(await page.textContent('#catCount'),'0');
   assert.equal(await page.textContent('#handCount'),'1');

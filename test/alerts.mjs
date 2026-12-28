@@ -144,7 +144,17 @@ try{
   const [stamp,nonce,proof]=signed.split('#')[1].split('.');
   const {createHmac}=await import('node:crypto');
   assert.equal(proof,createHmac('sha256',Buffer.alloc(16)).update(['petguard-lan-v1','https://studio.local:9717',stamp,nonce].join('\n')).digest('hex'));
+  await mobile.evaluate(({id,time,photo})=>showPhoto({id,time,kind:'hand',photo}),{id,time,photo});
+  const watch=await mobile.getAttribute('#watchVideo','href');
+  assert.equal(watch,signed+'&visit='+id+'.'+time);
+  await mobile.click('#closePhoto');
+  await mobile.waitForFunction(()=>!document.querySelector('#watchVideo').hasAttribute('href'));
+  await mobile.evaluate(({id,time,photo})=>showPhoto({id,time,kind:'test',photo}),{id,time,photo});
+  assert.equal(await mobile.isVisible('#watchVideo'),false);
+  await mobile.evaluate(({id,time,photo})=>showPhoto({id,time,kind:'hand',photo,video:false}),{id,time,photo});
+  assert.equal(await mobile.isVisible('#watchVideo'),false);
   await mobile.close();
+  downloads=0;
   assert.equal(joins,1);
   const push=(id,kind,time=Date.now(),photo)=>cdp.send('ServiceWorker.deliverPushMessage',{origin,registrationId,data:JSON.stringify({id,kind,time,photo})});
   const count=async n=>{
@@ -195,6 +205,7 @@ try{
   assert.ok(await page.locator('#photo').evaluate(image=>image.naturalWidth>300&&image.src.startsWith('blob:')));
   assert.equal(downloads,2);
   assert.equal(await page.innerText('#photoTitle'),'Cat on the bench');
+  assert.equal(await page.getAttribute('#watchVideo','href'),'petguard://dashboard/'+id+'.'+time);
   if(process.env.PG_TEST_IMAGES)await page.screenshot({path:'.build/view-notification.png'});
   await page.click('#closePhoto');
   await page.waitForFunction(()=>!document.querySelector('#photo').getAttribute('src'));
@@ -219,7 +230,7 @@ try{
   await page.waitForSelector('#viewer[open] #photo');
   assert.ok(await page.evaluate(()=>document.querySelector('#viewer').scrollWidth<=innerWidth));
   assert.ok(await page.evaluate(async()=>{
-    const files=await (await caches.open('pet-guard-v9')).keys();
+    const files=await (await caches.open('pet-guard-v10')).keys();
     return files.length>0&&files.every(r=>!r.url.includes('/api/')&&!r.url.includes('?alert='));
   }));
   await page.click('#closePhoto');
