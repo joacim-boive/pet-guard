@@ -4,6 +4,14 @@ Get a push for each confirmed cat visit while armed, and each confirmed hand tri
 
 The Mac must be awake, signed in and online to run the monitor. The app can be closed on either device. Each installation keeps its own inbox and badge. Tap an alert to mark it read or choose **Mark all as read**. Opening the inbox leaves the remaining alerts unread. Entries older than 48 hours are removed at the next inbox update or push. Camera photos stay on the Mac until you delete them.
 
+## Automatic updates
+
+Look next to **Pet Guard** for the Alerts version installed on this device. Each upgrade adds a dated **Updated to v…** entry to the 48-hour inbox. **In the background** means no Alerts window was visible when the update took effect. **While the app was open** means an Alerts window was visible. These entries are already read and never trigger a banner or increase the badge. A first installation or a check that finds no update adds no entry.
+
+Pet Guard Alerts checks for updates after handling a push, even when the app is closed. The current notification uses the installed version. New code takes effect after the download succeeds. The app also checks when it resumes, when it comes back online in the foreground and every 30 minutes while visible. An open photo or settings form can defer a reload.
+
+The phone decides when background work can run. Pet Guard sends no extra notifications for updates. To pick up this feature immediately on an older installation, open the installed app once while online. Your pairing and inbox stay in place.
+
 ## Open an alert photo
 
 Tap the notification or choose **View photo** on a cat or hand alert. Pet Guard opens the frame that confirmed that event, with its local date and time. The notification banner contains text only. **Done** returns to the inbox. You can reopen read alerts for 48 hours. Earlier text alerts have no photo.
@@ -47,7 +55,7 @@ node scripts/configure-alerts.mjs https://YOUR-PROJECT.vercel.app prj_YOUR_PROJE
 scripts/deploy.sh
 ```
 
-Reload the Mac dashboard. Only the contents of **alerts/** belong on Vercel. Never upload the monitor directory, launcher credentials, local environment files or application support folder. For app updates, change the cache version in `alerts/public/sw.js` when shell files change, then deploy again from **alerts/**.
+Reload the Mac dashboard. Only the contents of **alerts/** belong on Vercel. Never upload the monitor directory, launcher credentials, local environment files or application support folder. For each Alerts app release, increment `version` in `alerts/public/sw.js`, then deploy again from **alerts/**. The installed version, offline cache and update history use this number independently of the Mac monitor version.
 
 ### Data flow
 

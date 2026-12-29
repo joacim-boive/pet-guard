@@ -2,8 +2,9 @@
 *{box-sizing:border-box}
 [hidden],p:empty{display:none!important}
 body{margin:0 auto;width:min(92%,540px);padding:max(env(safe-area-inset-top),8px) 7px max(env(safe-area-inset-bottom),24px)}
-header,header div,.title,.tools,#alerts button{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,header div,.title,.tools,#alerts button,#alerts .update{display:flex;align-items:center;justify-content:space-between;gap:12px}
 header{height:76px;border-bottom:1px solid var(--line);font-size:23px;font-weight:700;letter-spacing:-.9px}
+#version{color:var(--muted);font:500 13px/1.5 Menlo,monospace;letter-spacing:0;margin-left:-5px}
 section{padding-top:30px}
 #hero{display:flex;justify-content:center;background:var(--forest);border-radius:20px;margin-bottom:28px}
 svg{width:min(100%,358px)}
@@ -30,10 +31,13 @@ input{border:1px solid #98a99c;background:#fff;padding:0 14px;letter-spacing:.04
 #disconnect{color:#963714;display:block;margin-top:12px}
 #message{font-size:15px;font-weight:600;border-left:3px solid var(--ember);padding:4px 12px}
 #unread{background:var(--mint);padding:5px 12px;border-radius:20px;font-size:14px;font-weight:600}
+#unread.empty{background:transparent;color:var(--muted);padding-inline:0;font-weight:500}
 .tools{border-bottom:1px solid var(--line);margin-top:20px}
 .tools button{color:var(--forest);font-size:14px}
 .tools button:disabled{opacity:.55}
 #alerts button{width:100%;text-align:left;padding:19px 0;border-radius:0;border-bottom:1px solid var(--line)}
+#alerts .update{padding:15px 0 15px 21px;border-bottom:1px solid var(--line);font-size:15px}
+#alerts .update small{display:block;font-size:13px;margin-top:3px}
 #alerts button:before{content:"";width:9px;height:9px;flex:none;border-radius:100%;background:#df552a}
 #alerts .read:before{background:#ccd4cb}
 .read strong{font-weight:500;color:var(--muted)}

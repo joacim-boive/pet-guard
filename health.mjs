@@ -17,6 +17,8 @@ export function canRenew(age,{armed,integrated,live,active,recording}){
   return age>=29*60000 && armed && integrated && live && !active && !recording;
 }
 
+const outageDelayMs=5*60_000;
+
 export class Outage {
   constructor(saved={}){this.since=saved.since;this.sent=!!saved.sent;}
   update(armed,live,now,lastVideo){
@@ -36,8 +38,9 @@ export class Outage {
       return;
     }
     this.healthy=undefined;
-    this.since??=lastVideo||now;
-    if(!this.sent && now-this.since>=60000){
+    // A frame can arrive and the stream close again between availability checks.
+    if(this.since==null || (!this.sent && lastVideo>this.since))this.since=lastVideo||now;
+    if(!this.sent && now-this.since>=outageDelayMs){
       this.sent=true;
       return 'outage';
     }

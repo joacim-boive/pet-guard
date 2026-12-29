@@ -11,6 +11,7 @@ function setup(visible){
   el('setup').hidden=!visible;
   el('options').setAttribute('aria-expanded',String(visible));
   el('options').textContent=visible?'Done':'Settings';
+  if(!visible)applyUpdate();
 }
 function dashboardURL(value){
   try{
@@ -256,24 +257,36 @@ async function showPhoto(row){
     if(!signal.aborted)photoStatus('Couldn’t open this photo. Check your connection and try again.',true);
   }
 }
-viewer.onclose=()=>{clearPhoto();currentPhoto=null;};
+viewer.onclose=()=>{clearPhoto();currentPhoto=null;applyUpdate();};
 el('closePhoto').onclick=()=>viewer.close();
 el('retryPhoto').onclick=()=>showPhoto(currentPhoto);
-function render({rows,count,error}){
+function render({rows,count,error,version}){
+  if(version)el('version').textContent='v'+version;
   if(error)return message(error);
   el('unread').textContent=count+' unread';
+  el('unread').classList.toggle('empty',count===0);
   el('markAll').disabled=!count;
   el('empty').hidden=!!rows.length;
   if(rows.length)el('inbox').hidden=false;
   const list=el('alerts');
   const current=document.activeElement?.dataset?.id;
   list.replaceChildren(...rows.map(row=>{
-    const button=document.createElement('button'),title=document.createElement('strong'),when=document.createElement('time');
+    const title=document.createElement('strong'),when=document.createElement('time');
+    when.dateTime=new Date(row.time).toISOString();
+    when.textContent=new Date(row.time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    if(row.kind==='update'){
+      const entry=document.createElement('div'),detail=document.createElement('small');
+      entry.className='read update';
+      title.textContent='Updated to v'+row.version;
+      detail.textContent=row.background?'In the background':'While the app was open';
+      title.append(detail);
+      entry.append(title,when);
+      return entry;
+    }
+    const button=document.createElement('button');
     button.dataset.id=row.id;
     button.className=(row.read?'read':'new')+(row.photo?' withPhoto':'')+(row.photo&&hasVideo(row)?' withVideo':'');
     title.textContent=titles[row.kind];
-    when.dateTime=new Date(row.time).toISOString();
-    when.textContent=new Date(row.time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
     button.append(title,when);
     button.setAttribute('aria-label',[title.textContent,when.textContent,row.photo?(hasVideo(row)?'View photo and video':'View photo'):row.read?'Read':'Mark as read'].join(', '));
     button.disabled=row.read&&!row.photo;
@@ -305,9 +318,21 @@ function refresh(mark,ack){
   reg.active.postMessage({type:'inbox',mark,ack},[channel.port2]);
 }
 el('markAll').onclick=()=>refresh('all');
-let resumeTimer;
+let resumeTimer,updateReady=false,lastCheck=Date.now();
+function applyUpdate(){
+  // Leave the current photo, pairing code and settings edits undisturbed.
+  if(!updateReady || viewer.open || (!el('setup').hidden && (subscription || el('code').value)))return;
+  updateReady=false;
+  location.reload();
+}
+function checkForUpdate(){
+  if(document.hidden || !navigator.onLine || Date.now()-lastCheck<60000)return;
+  lastCheck=Date.now();
+  reg.update().catch(()=>{});
+}
 function resume(){
   if(document.hidden)return;
+  checkForUpdate();
   if(updateLink && subscription && !mac)signLink(dashboardURL(localStorage.getItem('dashboard')));
   refresh();
   // iOS can resume the app before the background worker commits the tap.
@@ -323,13 +348,22 @@ async function start(){
   if(ios&&!installed)return;
   if(!('serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window))return message('This browser does not support Web Push. Open the app in Safari or Chrome on a supported device.');
   navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.type==='inbox')render(e.data);});
-  const controlled=!!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(controlled)location.reload();});
+  let controller=navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{
+    const previous=controller;
+    controller=navigator.serviceWorker.controller;
+    if(previous && controller && previous!==controller){
+      updateReady=true;
+      applyUpdate();
+    }
+  });
   await navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'});
   reg=await navigator.serviceWorker.ready;
   document.addEventListener('visibilitychange',resume);
   window.addEventListener('pageshow',resume);
   window.addEventListener('focus',resume);
+  window.addEventListener('online',()=>{lastCheck=0;checkForUpdate();});
+  setInterval(checkForUpdate,30*60*1000);
   resume();
   subscription=await reg.pushManager.getSubscription();
   renderSettings();

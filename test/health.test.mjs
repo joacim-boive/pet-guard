@@ -2,22 +2,39 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Outage,VideoHealth,canRenew,retryDelay,failureKind} from '../health.mjs';
 
-test('one alert across retries, restarts and a brief recovery, reset after ten healthy seconds',()=>{
+test('one alert at five minutes across retries and restarts, reset after ten healthy seconds',()=>{
   let monitor=new Outage();
   assert.equal(monitor.update(true,false,3500,1000),undefined);
-  assert.equal(monitor.update(true,false,60999,0),undefined);
+  assert.equal(monitor.update(true,false,61000,0),undefined);
+  assert.equal(monitor.update(true,false,300999,0),undefined);
   monitor=new Outage(JSON.parse(JSON.stringify(monitor)));
-  assert.equal(monitor.update(true,false,61000,0),'outage');
+  assert.equal(monitor.update(true,false,301000,0),'outage');
   monitor=new Outage(JSON.parse(JSON.stringify(monitor)));
-  assert.equal(monitor.update(true,false,125000,0),undefined);
-  monitor.update(true,true,126000);
-  assert.equal(monitor.update(true,false,130000,127000),undefined);
-  monitor.update(true,true,131000);
-  assert.equal(monitor.update(true,true,141000),'recovered');
-  assert.equal(monitor.update(true,false,201000,141000),'outage');
+  assert.equal(monitor.update(true,false,650000,0),undefined);
+  monitor.update(true,true,651000);
+  assert.equal(monitor.update(true,false,655000,652000),undefined);
+  monitor.update(true,true,656000);
+  assert.equal(monitor.update(true,true,666000),'recovered');
+  assert.equal(monitor.update(true,false,966000,666000),'outage');
+});
+
+test('short outages do not add up, even if a fresh frame falls between checks',()=>{
+  const monitor=new Outage();
+  assert.equal(monitor.update(true,false,290000,1000),undefined);
+  assert.equal(monitor.update(true,true,291000),undefined);
+  assert.equal(monitor.update(true,false,590000,291000),undefined);
+  assert.equal(monitor.update(true,false,591000,590500),undefined);
+  assert.equal(monitor.update(true,false,890499,590500),undefined);
+  assert.equal(monitor.update(true,false,890500,590500),'outage');
+});
+
+test('disarming clears the timer and starting without video gets the full five minutes',()=>{
+  const monitor=new Outage();
+  assert.equal(monitor.update(true,false,1000),undefined);
   assert.equal(monitor.update(false,false,301000),undefined);
   assert.equal(monitor.update(true,false,401000),undefined);
-  assert.equal(monitor.update(true,false,461000),'outage');
+  assert.equal(monitor.update(true,false,700999),undefined);
+  assert.equal(monitor.update(true,false,701000),'outage');
 });
 
 test('refresh is only eligible on a quiet live integrated call after 29 minutes',()=>{

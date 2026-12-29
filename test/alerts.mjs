@@ -17,6 +17,9 @@ const {publicKey}=generateVAPIDKeys();
 const headers=JSON.parse(readFileSync('alerts/vercel.json')).headers[0].headers;
 const types={js:'text/javascript',html:'text/html',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png'};
 let joins=0;
+let release=1;
+const workerSource=readFileSync('alerts/public/sw.js','utf8');
+const initialVersion=Number(workerSource.match(/const version=(\d+);/)[1]);
 const server=createServer(async(req,res)=>{
   for(const h of headers)res.setHeader(h.key,h.value);
   if(req.url==='/api/photo'){
@@ -44,6 +47,19 @@ const server=createServer(async(req,res)=>{
   const file='alerts/public'+(req.url==='/'?'/index.html':req.url);
   if(!existsSync(file)){res.statusCode=404;res.end();return;}
   res.setHeader('content-type',types[file.split('.').at(-1)]);
+  if(req.url==='/sw.js'){
+    const source=workerSource.replace('const version='+initialVersion,'const version='+(initialVersion+release-1));
+    if(release===1)return res.end(source);
+    // Observe notification and badge calls from the very start of activation.
+    return res.end(source+`
+      self.banners=[];
+      self.badges=[];
+      self.registration.showNotification=async title=>self.banners.push(title);
+      navigator.setAppBadge=async n=>self.badges.push(n);
+      navigator.clearAppBadge=async()=>self.badges.push(0);
+    `);
+  }
+  if(req.url==='/app.js')return res.end(readFileSync(file,'utf8')+'\nwindow.testRelease='+release+';');
   res.end(readFileSync(file));
 }).listen(0,'127.0.0.1');
 await once(server,'listening');
@@ -81,6 +97,8 @@ try{
   await cdp.send('ServiceWorker.enable');
   await page.goto(origin);
   await page.waitForSelector('#pairing');
+  await page.locator('#version').getByText('v'+initialVersion,{exact:true}).waitFor();
+  assert.equal(await page.locator('#alerts .update').count(),0);
   assert.equal(await page.isVisible('#dashboard'),false);
   const worker=context.serviceWorkers()[0];
   await worker.evaluate(()=>{
@@ -229,15 +247,70 @@ try{
   await page.goto(origin);
   await page.waitForSelector('#viewer[open] #photo');
   assert.ok(await page.evaluate(()=>document.querySelector('#viewer').scrollWidth<=innerWidth));
-  assert.ok(await page.evaluate(async()=>{
-    const files=await (await caches.open('pet-guard-v10')).keys();
+  assert.ok(await page.evaluate(async version=>{
+    const files=await (await caches.open('pet-guard-v'+version)).keys();
     return files.length>0&&files.every(r=>!r.url.includes('/api/')&&!r.url.includes('?alert='));
-  }));
+  },initialVersion));
   await page.click('#closePhoto');
   await push('down','outage');
   await page.getByText('Monitoring unavailable',{exact:true}).waitFor();
-  assert.match(await worker.evaluate(()=>self.events.at(-1).body),/No live video/);
+  assert.match(await worker.evaluate(()=>self.events.at(-1).body),/^No live video\. Pet Guard is reconnecting\./);
+  // Leave the origin entirely. The existing worker must install the new
+  // release from a push before any navigation can trigger an update check.
+  await page.goto('about:blank');
+  assert.equal(await worker.evaluate(async()=>(await self.clients.matchAll({type:'window'})).length),0);
+  release=2;
+  const replacement=context.waitForEvent('serviceworker',{timeout:10000});
+  await push('background','hand');
+  const next=await replacement;
+  for(let i=0;i<100 && await next.evaluate(v=>caches.has('pet-guard-v'+v),initialVersion);i++)await wait(50);
+  assert.deepEqual(await next.evaluate(()=>caches.keys()),['pet-guard-v'+(initialVersion+1)]);
+  assert.deepEqual(await next.evaluate(()=>[self.banners,self.badges]),[[],[]]);
+  await context.setOffline(true);
+  await page.goto(origin);
+  await page.waitForSelector('#dashboard');
+  assert.equal(await page.evaluate(()=>window.testRelease),2);
+  await page.locator('[data-id="background"]').waitFor();
+  await page.locator('[data-id="down"]').waitFor();
+  assert.equal(await page.innerText('#version'),'v'+(initialVersion+1));
+  assert.equal(await page.innerText('#unread'),'2 unread');
+  assert.equal(await page.locator('#unread.empty').count(),0);
+  assert.equal(await next.evaluate(()=>self.badges.at(-1)),2);
+  const updates=page.locator('#alerts .update');
+  assert.equal(await updates.count(),1);
+  assert.ok((await updates.innerText()).includes('Updated to v'+(initialVersion+1)));
+  assert.match(await updates.innerText(),/In the background/);
+  assert.ok(await updates.locator('time').getAttribute('datetime'));
+  await page.click('#markAll');
+  await page.getByText('0 unread',{exact:true}).waitFor();
+  // Returning online updates the open inbox without discarding edits.
+  await page.click('#options');
+  await page.fill('#code','AAAA BBBB');
+  release=3;
+  await context.setOffline(false);
+  await page.waitForFunction(async v=>await caches.has('pet-guard-v'+(v+2)) && !await caches.has('pet-guard-v'+(v+1)),initialVersion);
+  assert.equal(await page.inputValue('#code'),'AAAA BBBB');
+  assert.equal(await page.evaluate(()=>window.testRelease),2);
+  await page.click('#options');
+  await page.waitForFunction(()=>window.testRelease===3);
+  await page.locator('[data-id="background"]').waitFor();
+  assert.equal(await page.innerText('#version'),'v'+(initialVersion+2));
+  assert.equal(await updates.count(),2);
+  assert.match(await updates.first().innerText(),/While the app was open/);
+  assert.equal(await page.innerText('#unread'),'0 unread');
+  assert.equal(await page.locator('#unread.empty').count(),1);
+  assert.equal(await page.locator('#alerts .new').count(),0);
+  const latest=context.serviceWorkers().at(-1);
+  assert.deepEqual(await latest.evaluate(()=>[self.banners,self.badges.filter(Boolean)]),[[],[]]);
+  await page.setViewportSize({width:320,height:680});
+  await page.reload();
+  await page.locator('#alerts .update').first().waitFor();
+  assert.equal(await updates.count(),2);
+  assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth));
+  if(process.env.PG_TEST_IMAGES)await page.screenshot({path:'.build/view-updates.png',fullPage:true});
+  assert.equal(joins,1);
   assert.deepEqual(errors,[]);
+  console.log('PASS push-driven upgrade with no open app, offline launch, retained pairing and inbox, online upgrade after settings close.');
   console.log('PASS install, pairing, push, duplicate suppression, badge, offline reload, expiry, tap with and without a window, encrypted photo, retry, read history and cache isolation.');
 }finally{
   await browser.close();

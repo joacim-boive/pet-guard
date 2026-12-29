@@ -1,4 +1,5 @@
-const shell='pet-guard-v10';
+const version=12;
+const shell='pet-guard-v'+version;
 const assets=['/','/app.js','/style.css','/manifest.webmanifest','/icon.svg','/icon-180.png','/icon-192.png','/icon-512.png','/maskable.png'];
 const titles={cat:'Cat on the bench',hand:'Hand detected',test:'Test notification',outage:'Monitoring unavailable'};
 // Only an opaque event ID goes into the link. Permission and key stay in IndexedDB.
@@ -15,6 +16,12 @@ self.addEventListener('install',event=>event.waitUntil((async()=>{
 })()));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
   const previous=(await caches.keys()).filter(name=>name.startsWith('pet-guard-')&&name!==shell);
+  if(previous.some(name=>/^pet-guard-v\d+$/.test(name))){
+    // A local history entry only. Bypass push delivery and badge writes entirely.
+    const background=!(await windows()).some(client=>client.visibilityState==='visible');
+    await transaction({id:'update-v'+version,kind:'update',version,background,time:Date.now(),read:true})
+      .catch(()=>{}); // Unavailable inbox storage must not block activation.
+  }
   for(const name of previous)await caches.delete(name);
   await self.clients.claim();
   // The original shell predates controllerchange handling. Upgrade open v1 windows once.
@@ -75,7 +82,7 @@ async function update({add,mark,port,open,ack}){
   let result;
   try {result=await transaction(add,mark,open,ack);}
   catch{
-    port?.postMessage({error:'Allow website storage to use the inbox.'});
+    port?.postMessage({version,error:'Allow website storage to use the inbox.'});
     // A visible alert is still useful if device storage was evicted or full.
     if(add)await self.registration.showNotification(titles[add.kind],{body:'Pet Guard',tag:add.id});
     return;
@@ -85,7 +92,7 @@ async function update({add,mark,port,open,ack}){
   if(fresh){
     const stamp=new Date(add.time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});
     await self.registration.showNotification(titles[add.kind],{
-      body:(add.kind==='outage'?'No live video for a minute. Pet Guard is reconnecting.':add.photo?(add.kind==='test'||add.video===false?'Tap to view photo':'Tap for photo and video'):add.kind==='test'?'Pet Guard is connected':'Kitchen bench')+' · '+stamp,
+      body:(add.kind==='outage'?'No live video. Pet Guard is reconnecting.':add.photo?(add.kind==='test'||add.video===false?'Tap to view photo':'Tap for photo and video'):add.kind==='test'?'Pet Guard is connected':'Kitchen bench')+' · '+stamp,
       timestamp:add.time,icon:'/icon-192.png',tag:add.id,data:{id:add.id},
       ...(add.photo?{navigate:alertURL(add.id)}:{})
     });
@@ -98,7 +105,7 @@ async function update({add,mark,port,open,ack}){
     if(count)await navigator.setAppBadge?.(count);
     else await navigator.clearAppBadge?.();
   }catch{/* The inbox also shows the exact count on devices without icon badges. */}
-  const message={type:'inbox',rows,count};
+  const message={type:'inbox',version,rows,count};
   if(port)port.postMessage(message);
   if(mark||add)for(const client of await windows())client.postMessage(message);
 }
@@ -115,7 +122,12 @@ self.addEventListener('message',event=>{
 self.addEventListener('push',event=>{
   const {id,kind,time,photo,video}=event.data.json();
   if(!Object.hasOwn(titles,kind)||typeof id!=='string'||!Number.isFinite(time))return;
-  event.waitUntil(queue({add:{id,kind,time,photo,video,read:false}}));
+  // Show the alert first. Keep the network check outside the inbox queue so
+  // a slow or offline update never holds up a second notification.
+  event.waitUntil(queue({add:{id,kind,time,photo,video,read:false}}).then(async()=>{
+    try{await self.registration.update();}
+    catch{/* Keep the installed version and retry on the next push or app check. */}
+  }));
 });
 self.addEventListener('notificationclick',event=>{
   // Browsers with native notification navigation can skip this event.

@@ -263,7 +263,7 @@ function checkAvailability(){
   const now=Date.now();
   const event=outage.update(cfg.armed,live(),now,lastHealthy);
   if(event==='outage'){
-    log('system','Monitoring unavailable','A minute without live video. Reconnecting automatically.');
+    log('system','Monitoring unavailable','Five minutes without live video. Reconnecting automatically.');
     alerts.notify('outage',now);
   }else if(event==='recovered')log('system','Monitoring restored','Fresh video for ten seconds');
   if(savedOutage.since===outage.since && !!savedOutage.sent===outage.sent)return;

@@ -55,7 +55,8 @@ test('monitor renews once, releases the old call and notifies once across busy r
   await until('closed');
   child.send(1100);
   await until('busy');
-  child.send(58000);
+  // 1.1 s elapsed waiting to retry. Check just before and just after five minutes.
+  child.send(298000);
   await wait(1300);
   assert.ok(!events.includes('outage'));
   child.send(1000);
