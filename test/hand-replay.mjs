@@ -43,7 +43,7 @@ export function stream(args,frame,lost,camera,getTrial,fullRate,{clips}){
 const child=fork('server.mjs',[],{cwd,env:{...process.env,PET_GUARD_PORT:'19717'}});
 let browser;
 try{
-  browser=await chromium.launch({channel:'chrome',headless:true});
+  browser=await chromium.launch({headless:true});
   const page=await browser.newPage({viewport:{width:393,height:852}});
   page.on('dialog',dialog=>dialog.accept());
   const errors=[];

@@ -16,6 +16,9 @@ cp web/* "$dest/web/"
 cp health.mjs clips.mjs activity.mjs guard.mjs motion.mjs bridge.mjs server.mjs stream.mjs camera-call.mjs scripts/bootstrap.mjs "$dest/"
 cp .build/detect "$dest/detect-new"
 mv "$dest/detect-new" "$dest/detect"
+# The camera call's own headless browser. A no-op once this version is present.
+PLAYWRIGHT_BROWSERS_PATH="$dest/browsers" "$dest/node_modules/node/bin/node" \
+  "$dest/node_modules/playwright-core/cli.js" install --only-shell chromium
 python3 scripts/service.py monitor
 for attempt in {1..35}; do
   if curl --silent --fail http://127.0.0.1:9716/ > /dev/null; then

@@ -3,7 +3,7 @@ import {chromium} from '../.build/node_modules/playwright-core/index.mjs';
 import assert from 'node:assert/strict';
 import {grabFrame,playInCall,prepareSounds} from '../camera-call.mjs';
 
-const browser=await chromium.launch({channel:'chrome',headless:true,
+const browser=await chromium.launch({headless:true,
   args:['--autoplay-policy=no-user-gesture-required']});
 try {
   // Drive the real sampling function with a deterministic clock and the

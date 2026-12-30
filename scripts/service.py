@@ -26,7 +26,7 @@ config = dict(Label=label, RunAtLoad=True, KeepAlive=True, ThrottleInterval=15,
               ProgramArguments=[str(node), str(entry)], WorkingDirectory=str(runtime),
               StandardOutPath='/dev/null', StandardErrorPath=str(root / f"{name}.log"),
               EnvironmentVariables=dict(HOME=str(home), PATH=f"{node.parent}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
-                                        SCRYPTED_VOLUME=str(root / "volume"), SCRYPTED_SERVER_LISTEN_HOSTNAMES="127.0.0.1,::1",
+                                        SCRYPTED_VOLUME=str(root / "volume"), PLAYWRIGHT_BROWSERS_PATH=str(runtime / "browsers"), SCRYPTED_SERVER_LISTEN_HOSTNAMES="127.0.0.1,::1",
                                         NODE_OPTIONS="--dns-result-order=ipv4first"))
 target = f"{domain}/{label}"
 

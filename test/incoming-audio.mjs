@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const browser=await chromium.launch({channel:'chrome',headless:true,
+const browser=await chromium.launch({headless:true,
   args:['--autoplay-policy=no-user-gesture-required']});
 const root=mkdtempSync(join(tmpdir(),'camera-loop-'));
 try{

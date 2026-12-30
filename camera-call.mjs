@@ -205,6 +205,11 @@ export async function playInCall(control,page,level,signal,scheduled) {
   }
 }
 
+// Playwright's own headless shell, never the installed Google Chrome: macOS
+// would treat that as already open and clicking it would show no window.
+export const browserOptions={headless:true,
+  args:['--autoplay-policy=no-user-gesture-required'],timeout:45000};
+
 export function startCall(camera,onFrame,onFailure,capturePlan,onAudio=()=>{},onStats=()=>{}) {
   let browser,page,control,statsTimer,measuring=false,closed=false;
   async function measure(){
@@ -234,8 +239,7 @@ export function startCall(camera,onFrame,onFailure,capturePlan,onAudio=()=>{},on
   }
   async function start(){
     const {chromium}=await import('playwright-core');
-    browser=await chromium.launch({channel:'chrome',headless:true,
-      args:['--autoplay-policy=no-user-gesture-required'],timeout:45000});
+    browser=await chromium.launch(browserOptions);
     if (closed) return browser.close();
     page=await browser.newPage();
     if (closed) return;

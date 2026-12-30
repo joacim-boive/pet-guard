@@ -18,7 +18,7 @@ During dependency installation, npm may print a deprecation warning about `glob@
 
 | Stage | Behaviour |
 | --- | --- |
-| Video | The Pro 5 opens a combined WebRTC call through Scrypted and headless Chrome. Other cameras use the FFmpeg fallback at four frames per second. Old frames are dropped when the detector falls behind. |
+| Video | The Pro 5 opens a combined WebRTC call through Scrypted and Playwright’s headless browser, which is separate from your Google Chrome. Other cameras use the FFmpeg fallback at four frames per second. Old frames are dropped when the detector falls behind. |
 | Motion | While armed on the Pro 5, the Mac compares 128 × 72 samples. Motion starts a 1.2-second burst of full checks on the first changed frame. Any detected subject keeps those checks running through confirmation and release. A quiet scene shows **0 fps** after startup. Fresh video keeps the connection alive and supplies the dashboard preview without sending periodic frames to Vision. Movement too subtle to pass the motion check can be missed. |
 | Detection | Apple Vision checks the full image for cats. A detection counts when its bottom centre lies inside a convex four-corner outline and confidence is at least 0.60. |
 | Entry | Two consecutive qualifying frames confirm a visit. If a cat is already present while you arm the preview, it may need to leave and return. |

@@ -24,7 +24,7 @@ copyFileSync('.build/YellowLabradorLooking_new.jpg',cwd+'/photo.jpg');
 const child=spawn(process.execPath,['server.mjs'],{cwd,env:{...process.env,PET_GUARD_PORT:'19716'},stdio:'inherit'});
 let browser;
 try {
- browser=await chromium.launch({channel:'chrome',headless:true});
+ browser=await chromium.launch({headless:true});
  const page=await browser.newPage({viewport:{width:1280,height:890}});
  page.on('pageerror',e=>console.error(e.message));
  page.setDefaultTimeout(10000);
