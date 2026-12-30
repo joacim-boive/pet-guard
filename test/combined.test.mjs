@@ -256,6 +256,9 @@ test('armed hand debugging persists and can be ended independently of cat alerts
   const done=once(child,'exit');
   child.kill();
   await done;
+  // Forget the earlier speaker results, so soft tones alone cannot pass for them.
+  const {saved,...untested}=JSON.parse(readFileSync(settings));
+  writeFileSync(settings,JSON.stringify(untested));
   await start();
   await frames([],23);
   const soft=await state();

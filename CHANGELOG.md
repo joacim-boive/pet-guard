@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Remember each camera's outline, alert sound and speaker tests across restarts and camera switches.
 - Pet Guard Alerts checks for updates after notifications, even when the app is closed, and while the inbox is open.
 - Show the installed Alerts version and record each upgrade as a silent, already-read inbox entry.
 - Wait for five continuous minutes without fresh video before sending “Monitoring unavailable”. Camera retries continue as before.

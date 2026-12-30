@@ -23,7 +23,9 @@ const cfg = existsSync(prefs) ? JSON.parse(readFileSync(prefs)) :
 cfg.profile??='chirp';
 cfg.softHandTones=cfg.softHandTones===true;
 cfg.handDebug=cfg.handDebug===true && cfg.armed===true && cfg.profile==='animals' && validZone(cfg.zone);
-const testedClips=new Set();
+// Outline and speaker tests are remembered per camera, across restarts.
+const remembered=()=>cfg.saved?.[cfg.camera];
+const testedClips=new Set(remembered()?.testedClips);
 const activity=new Activity('../activity.json');
 const profiles=existsSync('../cats.json')?JSON.parse(readFileSync('../cats.json','utf8')):
   [1,2,3,4].map(i=>({id:'cat'+i,name:'Cat '+i,description:''}));
@@ -42,10 +44,13 @@ setInterval(()=>activity.prune(),60000).unref();
 log('system','Monitor started',cfg.armed?cfg.handDebug?'Cat alerts and hand debugging enabled':'Cat alerts enabled':'Monitoring off');
 let catFirst,videoStalled=false;
 function save() {
+  if (cfg.camera) (cfg.saved??={})[cfg.camera]={zone:cfg.zone,profile:cfg.profile,level:cfg.level,
+    testedClips:[...testedClips],testedLevel};
   writeFileSync(prefs+'.tmp',JSON.stringify(cfg));
   renameSync(prefs+'.tmp',prefs);
 }
-let sdk, connecting=false, visit=new Visit(), job, speaker, tested=false;
+let sdk, connecting=false, visit=new Visit(), job, speaker, testedLevel=remembered()?.testedLevel;
+const isTested=()=>cfg.profile==='animals'?testedClips.size===2:testedLevel===cfg.level;
 let status='Waiting for Scrypted', audio='', frame, latest=0, cats=[], lastVisit=0;
 let lastVideo=0, previewRequested=false;
 let retryAt=0, failures=0, previewUntil=0;
@@ -348,7 +353,8 @@ function cue(isTest,level=cfg.level,scheduled,test) {
     ctrl.signal.throwIfAborted();
     if (isTest || (test && !soft)) {
       if (typeof level==='string') testedClips.add(level);
-      tested=cfg.profile==='animals'?testedClips.size===2:true;
+      else testedLevel=level;
+      save();
     }
     outcome('sent');
     audio='Sent '+label+'.';
@@ -547,12 +553,15 @@ function change({action,id,zone,level,profile,clip,repeat,enabled}) {
     check(cameras().some(d=>d.id===id),'Choose an Arlo camera.');
     if (id!==cfg.camera) {
       stopStream();
+      save();
       cfg.camera=id;
-      cfg.zone=[];
-      cfg.level=1;
-      cfg.profile='chirp';
+      const previous=remembered();
+      cfg.zone=previous?.zone??[];
+      cfg.level=previous?.level??1;
+      cfg.profile=previous?.profile??'chirp';
       testedClips.clear();
-      tested=false;
+      for (const tone of previous?.testedClips??[]) testedClips.add(tone);
+      testedLevel=previous?.testedLevel;
       audio='';
       lastVisit=lastClear=0;
       visit=new Visit();
@@ -583,8 +592,6 @@ function change({action,id,zone,level,profile,clip,repeat,enabled}) {
     check(profile==='chirp'||(profile==='animals'&&job?.close?.play),'Animal sounds require Pro 5 talk mode.');
     if (cfg.profile!==profile) {
       cfg.profile=profile;
-      tested=false;
-      testedClips.clear();
       audio='';
       save();
     }
@@ -595,7 +602,7 @@ function change({action,id,zone,level,profile,clip,repeat,enabled}) {
     if (action==='test') {
       check(clip==='hiss'||clip==='bark','Select a hiss or bark.');
       testedClips.delete(clip);
-      tested=false;
+      save();
       cue(true,clip);
       return;
     }
@@ -603,12 +610,12 @@ function change({action,id,zone,level,profile,clip,repeat,enabled}) {
   if (action==='test') {
     check(Number.isInteger(level) && level>=1 && level<=7,'Choose a level from 1 to 7.');
     cfg.level=level;
-    tested=false;
+    testedLevel=undefined;
     save();
     cue(true);
     return;
   }
-  check(action==='arm' && tested && validZone(cfg.zone) && (cfg.profile==='animals'||cfg.level===level),
+  check(action==='arm' && isTested() && validZone(cfg.zone) && (cfg.profile==='animals'||cfg.level===level),
         'Save the bench and test this level first.');
   stopStream();
   cfg.armed=true;
@@ -676,7 +683,7 @@ createServer(async(req,res)=>{
         activityVersion:activity.version,photoVersion:activity.photoVersion,photoError:!!activity.photoError,
         storageError:activity.storageError,fps:live()?observations.rate(performance.now()):null,
         cats:live()?cats:[],lastVisit,lastClear,nextLevel:sequence.next?.level??(trial?.sequence.paused?undefined:trial?.sequence.next?.level),canPlayClips:!!job?.close?.play,
-        hand:!!trial,handSoundBusy:handSoundBusy(),repeatUntil:trial?.until&&trial.repeat?trial.until:null,handResult,preview:monitoring(),tested,testedClips:[...testedClips],busy:!!speaker,audio}), 'application/json');
+        hand:!!trial,handSoundBusy:handSoundBusy(),repeatUntil:trial?.until&&trial.repeat?trial.until:null,handResult,preview:monitoring(),tested:isTested(),testedClips:[...testedClips],busy:!!speaker,audio}), 'application/json');
     }
     if (req.method==='GET' && path==='/frame') return live()?end(200,frame,'image/jpeg'):end(204);
     if (req.method==='POST' && path==='/change' && req.headers.origin===origin) {
