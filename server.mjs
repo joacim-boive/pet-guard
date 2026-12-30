@@ -718,7 +718,9 @@ createServer(async(req,res)=>{
       }
       if (data.action==='clearActivity') {
         check(data.id===cfg.camera,'Select the current camera.');
-        await activity.clear(cfg.camera);
+        const filter=data.filter??'all';
+        check(['all','cat','hand','sound','control','system'].includes(filter),'Select an activity filter.');
+        await activity.clear(cfg.camera,filter);
         check(!activity.storageError,'The log was cleared in memory only. Check disk access.');
         return end(204);
       }

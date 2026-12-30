@@ -90,10 +90,11 @@ export function dashboard(request,change) {
     settings(panel.hidden);
     if(!panel.hidden) panel.scrollIntoView({block:'nearest'});
   };
+  const shown=()=>rows.filter(row=>filter==='all'||row.kind===filter||row.source===filter);
   function renderRows(reset=false) {
     const album=filter==='photos';
     photos.sync(album?gallery:rows);
-    const matches=album?gallery:rows.filter(row=>filter==='all'||row.kind===filter||row.source===filter);
+    const matches=album?gallery:shown();
     const list=el('events');
     const before=list.scrollHeight,scroll=list.scrollTop;
     el('entries').replaceChildren(...matches.slice(0,limit).map(row=>eventItem(row,photos)));
@@ -104,13 +105,18 @@ export function dashboard(request,change) {
     el('clear').hidden=el('export').hidden=album;
     if(reset) list.scrollTop=0;
     else if(scroll>12) list.scrollTop=scroll+list.scrollHeight-before;
-    el('clear').disabled=el('export').disabled=!rows.length;
+    el('clear').disabled=!matches.length;
+    el('export').disabled=!rows.length;
+    const clearLabel=filter==='all'?'Clear activity log':'Clear '+viewName()+' entries';
+    el('clear').title=clearLabel;
+    el('clear').setAttribute('aria-label',clearLabel);
     metric('catCount',rows.filter(row=>row.event==='visit').length);
     metric('handCount',rows.filter(row=>row.event==='trigger').length);
     const last=rows.find(row=>['hiss','softTone'].includes(row.event)&&Number.isFinite(row.delayMs));
     metric('delay',last?.delayMs,'ms');
   }
   const filters=[...el('filters').children,el('photos')];
+  const viewName=()=>filters.find(b=>b.dataset.kind===filter).textContent.trim();
   for(const button of filters) {
     button.setAttribute('aria-pressed',String(button.dataset.kind===filter));
     button.onclick=()=>{
@@ -140,9 +146,11 @@ export function dashboard(request,change) {
   el('freeze').onclick=()=>pause(!paused);
   el('resume').onclick=()=>pause(false);
   el('clear').onclick=async()=>{
-    if(!confirm('Clear this camera’s activity log? All saved photos will stay in Photos. Monitoring will continue.'))return;
+    const view=filter;
+    const what=view==='all'?'this camera’s whole activity log':'the entries under “'+viewName()+'” for this camera';
+    if(!confirm('Clear '+what+'? All saved photos will stay in Photos. Monitoring will continue.'))return;
     pause(false);
-    await change('clearActivity',{id:camera});
+    await change('clearActivity',{id:camera,filter:view});
   };
   el('export').onclick=()=>{
     const data=rows.map(({time,camera:_,photo,...row})=>({time:new Date(time).toISOString(),...row,

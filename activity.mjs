@@ -162,8 +162,10 @@ export class Activity {
     this.prune();
     return this.rows.filter(row=>row.camera===camera).reverse();
   }
-  clear(camera) {
-    this.rows=this.rows.filter(row=>row.camera!==camera);
+  // Matches the dashboard filters: a row belongs to its kind and its source.
+  clear(camera,filter='all') {
+    this.rows=this.rows.filter(row=>row.camera!==camera ||
+      (filter!=='all' && row.kind!==filter && row.source!==filter));
     this.changed();
     return this.flush();
   }

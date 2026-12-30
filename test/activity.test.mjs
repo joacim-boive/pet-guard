@@ -154,3 +154,26 @@ test('cat labels and timing survive concurrent writes and deletions stay final',
   await assert.rejects(store.updateCat('1',file,{label:'cat2'}));
   assert.equal(new Activity(store.path).gallery('1').total,0);
 });
+
+test('clearing a filtered view removes only the entries shown in it',async t=>{
+  const root=mkdtempSync(join(tmpdir(),'pg-filter-'));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const file=join(root,'log.json');
+  const store=new Activity(file);
+  store.add('1','cat','Cat in the zone');
+  store.add('1','sound','Hiss sent','',{source:'cat'});
+  store.add('1','sound','Speaker check sent');
+  store.add('1','hand','Hand in view');
+  store.add('1','system','Live video connected');
+  store.add('2','cat','Other camera');
+  const titles=camera=>store.list(camera).map(row=>row.title).reverse();
+  // The Cats view also shows the sounds a cat set off.
+  await store.clear('1','cat');
+  assert.deepEqual(titles('1'),['Speaker check sent','Hand in view','Live video connected']);
+  await store.clear('1','sound');
+  assert.deepEqual(titles('1'),['Hand in view','Live video connected']);
+  assert.deepEqual(new Activity(file).list('1').length,2);
+  await store.clear('1','all');
+  assert.deepEqual(titles('1'),[]);
+  assert.deepEqual(titles('2'),['Other camera']);
+});

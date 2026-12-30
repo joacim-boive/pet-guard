@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The activity trash button clears only the entries under the selected filter.
 - Run the camera call in Playwright’s own headless browser, so Google Chrome opens a window normally while Pet Guard is running.
 - Remember each camera's outline, alert sound and speaker tests across restarts and camera switches.
 - Pet Guard Alerts checks for updates after notifications, even when the app is closed, and while the inbox is open.

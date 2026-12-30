@@ -73,7 +73,7 @@ Everything below is relative to `~/Library/Application Support/Pet Guard/`. Do n
 | `ui-key`, `local-login`, `volume/` | Dashboard access key, local Scrypted credentials and plugin state. |
 | `runtime/` | Installed code, detector and dependencies. |
 
-**Clear activity log** affects the selected camera's timeline. **Delete photo** removes one saved image, its visit video and metadata after confirmation. It also requests deletion of the encrypted copy used by [Pet Guard Alerts](notifications.md). A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
+The activity trash button removes the entries under the selected filter from the selected camera's timeline. Under **All**, it clears the whole timeline. **Delete photo** removes one saved image, its visit video and metadata after confirmation. It also requests deletion of the encrypted copy used by [Pet Guard Alerts](notifications.md). A downloaded copy is independent of the app. **Stop monitoring** ends capture and automatic playback, including after login. Your Arlo account and recording rules are unchanged.
 
 ## Maintenance
 

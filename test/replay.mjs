@@ -114,6 +114,17 @@ try {
  assert.ok(log.events.some(row=>row.photoTime===new Date(photo.time).toISOString()));
  assert.ok(!JSON.stringify(log).includes(photo.file));
  assert.ok(!JSON.stringify(log).includes('test-key'));
+ // A filtered view clears only its own entries.
+ const activity=async()=>(await (await fetch('http://127.0.0.1:19716/activity',auth)).json()).rows;
+ const before=await activity();
+ assert.ok(before.some(row=>row.kind==='system'));
+ await page.click('#filters [data-kind="system"]');
+ await page.click('#clear');
+ await page.locator('#empty').waitFor();
+ const after=await activity();
+ assert.ok(!after.some(row=>row.kind==='system'));
+ assert.ok(after.some(row=>row.event==='visit'));
+ await page.click('#filters [data-kind="all"]');
  await page.click('#clear');
  await page.locator('#empty').waitFor();
  assert.equal((await fetch(endpoint,auth)).status,200);
